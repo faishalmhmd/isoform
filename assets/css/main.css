@@ -1,0 +1,29 @@
+:root{
+  --bg:#0f1117; --panel:#171a23; --panel2:#1e222f; --line:#2a2f42;
+  --text:#eef0f7; --muted:#9aa1b5; --accent:#6c7cff; --accent2:#22c7a9;
+}
+*{box-sizing:border-box}
+html,body,#__nuxt{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 11px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.active{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger:hover{border-color:#ff5d6c;color:#ff8a94}
+input,select{font:inherit;color:var(--text);background:#12151d;border:1px solid var(--line);border-radius:8px;padding:6px 8px;width:100%}
+input[type=color]{padding:2px;height:34px}
+input[type=range]{padding:0}
+label{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:5px}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#2c3247;border-radius:8px}
+@keyframes iso-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
+@keyframes iso-bounce{0%,100%{transform:translateY(0)}30%{transform:translateY(-22px)}55%{transform:translateY(0)}70%{transform:translateY(-8px)}}
+@keyframes iso-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+@keyframes iso-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+@keyframes iso-sway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
+@keyframes iso-slide{0%,100%{transform:translateX(0)}50%{transform:translateX(18px)}}
+.anim-float{animation:iso-float var(--dur,2.4s) ease-in-out infinite}
+.anim-bounce{animation:iso-bounce var(--dur,1.6s) ease-in-out infinite}
+.anim-spin{animation:iso-spin var(--dur,5s) linear infinite}
+.anim-pulse{animation:iso-pulse var(--dur,1.8s) ease-in-out infinite}
+.anim-sway{animation:iso-sway var(--dur,2.6s) ease-in-out infinite}
+.anim-slide{animation:iso-slide var(--dur,2.2s) ease-in-out infinite}
+.paused .anim-float,.paused .anim-bounce,.paused .anim-spin,.paused .anim-pulse,.paused .anim-sway,.paused .anim-slide{animation-play-state:paused}
