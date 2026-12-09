@@ -16,10 +16,13 @@ const right = computed(() => shade(props.color, -38))
 <template>
   <img v-if="type === 'image'" :src="src" :alt="name || 'asset'" draggable="false" style="width:100%;height:100%;object-fit:contain;display:block">
   <svg v-else viewBox="0 0 120 120" width="100%" height="100%" aria-hidden="true">
-    <template v-if="type === 'cube'">
-      <polygon points="60,10 110,35 60,60 10,35" :fill="top" />
-      <polygon points="10,35 60,60 60,110 10,85" :fill="left" />
-      <polygon points="60,60 110,35 110,85 60,110" :fill="right" />
+    <template v-if="type === 'floor'">
+      <polygon points="60,60 120,90 60,120 0,90" :fill="left" stroke="rgba(255,255,255,.35)" stroke-width="1.5" />
+    </template>
+    <template v-else-if="type === 'cube'">
+      <polygon points="60,0 120,30 60,60 0,30" :fill="top" />
+      <polygon points="0,30 60,60 60,120 0,90" :fill="left" />
+      <polygon points="60,60 120,30 120,90 60,120" :fill="right" />
     </template>
     <template v-else-if="type === 'tower'">
       <polygon points="60,4 96,22 60,40 24,22" :fill="top" />
@@ -27,14 +30,13 @@ const right = computed(() => shade(props.color, -38))
       <polygon points="60,40 96,22 96,98 60,116" :fill="right" />
     </template>
     <template v-else-if="type === 'slab'">
-      <polygon points="60,28 116,54 60,80 4,54" :fill="top" />
-      <polygon points="4,54 60,80 60,100 4,74" :fill="left" />
-      <polygon points="60,80 116,54 116,74 60,100" :fill="right" />
+      <polygon points="60,30 120,60 60,90 0,60" :fill="top" />
+      <polygon points="0,60 60,90 60,120 0,90" :fill="left" />
+      <polygon points="60,90 120,60 120,90 60,120" :fill="right" />
     </template>
     <template v-else-if="type === 'pyramid'">
-      <polygon points="60,8 8,78 60,102" :fill="left" />
-      <polygon points="60,8 60,102 112,78" :fill="right" />
-      <polygon points="8,78 60,102 112,78 60,54" :fill="top" opacity="0.35" />
+      <polygon points="60,30 0,90 60,120" :fill="left" />
+      <polygon points="60,30 60,120 120,90" :fill="right" />
     </template>
     <template v-else-if="type === 'cylinder'">
       <path d="M15 32 v52 a45 20 0 0 0 90 0 V32" :fill="right" />
@@ -63,9 +65,9 @@ const right = computed(() => shade(props.color, -38))
       </g>
     </template>
     <template v-else>
-      <polygon points="60,10 110,35 60,60 10,35" :fill="top" />
-      <polygon points="10,35 60,60 60,110 10,85" :fill="left" />
-      <polygon points="60,60 110,35 110,85 60,110" :fill="right" />
+      <polygon points="60,0 120,30 60,60 0,30" :fill="top" />
+      <polygon points="0,30 60,60 60,120 0,90" :fill="left" />
+      <polygon points="60,60 120,30 120,90 60,120" :fill="right" />
     </template>
   </svg>
 </template>
