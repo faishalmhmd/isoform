@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { toPng } from 'html-to-image'
 
-type Anim = 'none' | 'float' | 'spin' | 'pulse' | 'sway' | 'slide'
-interface Item { id: string, type: string, name: string, x: number, y: number, size: number, rotation: number, opacity: number, color: string, anim: Anim, duration: number, src?: string }
+type Anim = 'none' | 'spin' | 'pulse' | 'sway' | 'slide'
+interface Item { id: string, type: string, name: string, x: number, y: number, size: number, rotation: number, opacity: number, color: string, anim: Anim, duration: number, src?: string, mirrored?: boolean }
 
 const PALETTE = [
   { type: 'cube', name: 'Cube', color: '#6c7cff' },
@@ -14,16 +14,16 @@ const PALETTE = [
   { type: 'sphere', name: 'Sphere', color: '#37b6ff' },
   { type: 'stairs', name: 'Stairs', color: '#7ac74f' }
 ]
-const ANIMS: Anim[] = ['none', 'float', 'spin', 'pulse', 'sway', 'slide']
+const ANIMS: Anim[] = ['none', 'spin', 'pulse', 'sway', 'slide']
 const uid = () => Math.random().toString(36).slice(2, 10)
 
 function sample(): Item[] {
   return [
     { id: uid(), type: 'slab', name: 'Slab', x: 620, y: 560, size: 260, rotation: 0, opacity: 1, color: '#ffb020', anim: 'none', duration: 2.4 },
-    { id: uid(), type: 'cube', name: 'Cube', x: 660, y: 430, size: 150, rotation: 0, opacity: 1, color: '#6c7cff', anim: 'float', duration: 2.6 },
+    { id: uid(), type: 'cube', name: 'Cube', x: 660, y: 430, size: 150, rotation: 0, opacity: 1, color: '#6c7cff', anim: 'none', duration: 2.6 },
     { id: uid(), type: 'tower', name: 'Tower', x: 810, y: 380, size: 130, rotation: 0, opacity: 1, color: '#22c7a9', anim: 'none', duration: 2.4 },
     { id: uid(), type: 'pyramid', name: 'Pyramid', x: 540, y: 470, size: 130, rotation: 0, opacity: 1, color: '#ff6b81', anim: 'sway', duration: 3 },
-    { id: uid(), type: 'sphere', name: 'Sphere', x: 790, y: 540, size: 95, rotation: 0, opacity: 1, color: '#37b6ff', anim: 'float', duration: 1.8 }
+    { id: uid(), type: 'sphere', name: 'Sphere', x: 790, y: 540, size: 95, rotation: 0, opacity: 1, color: '#37b6ff', anim: 'none', duration: 1.8 }
   ]
 }
 
@@ -34,14 +34,25 @@ const playing = ref(true)
 const showGrid = ref(true)
 const snap = ref(true)
 const zoom = ref(1)
-const camAngle = ref(0)
-const camTilt = ref(0)
-const CAMERA_PRESETS = [
-  { name: 'Normal', angle: 0, tilt: 0 },
-  { name: 'Tilted', angle: -18, tilt: 32 },
-  { name: 'Top Down', angle: 0, tilt: 58 },
-  { name: 'Front', angle: 0, tilt: -18 }
-]
+// TheoTown-style camera: fixed isometric angle, view rotates in 4 x 90-degree steps.
+// Rotating the view rotates every asset's position on the iso grid around the scene
+// centre — screen-space iso rotation (dx,dy) -> (2dy,-dx/2) — and mirrors each asset
+// so its other faces show. Layer order is re-sorted by depth after a rotation.
+const camDir = ref(0)
+const CAM_DIRS = ['South', 'East', 'North', 'West']
+function rotateCamera(step: 1 | -1) {
+  camDir.value = (camDir.value + step + 4) % 4
+  const cx = 800, cy = 500
+  for (const item of items.value) {
+    const px = item.x + item.size / 2, py = item.y + item.size / 2
+    const dx = px - cx, dy = py - cy
+    const nx = step === 1 ? cx + 2 * dy : cx - 2 * dy
+    const ny = step === 1 ? cy - dx / 2 : cy + dx / 2
+    item.x = Math.round(nx - item.size / 2); item.y = Math.round(ny - item.size / 2)
+    item.mirrored = !item.mirrored
+  }
+  items.value.sort((a, b) => (a.y + a.size / 2) - (b.y + b.size / 2))
+}
 const bgColor = ref('#12151d')
 const gridColor = ref('#8c9bff')
 const mono = ref(false)
@@ -66,7 +77,7 @@ const importInput = ref<HTMLInputElement | null>(null)
 onMounted(() => {
   try {
     const raw = localStorage.getItem('isoform-scene-v1')
-    if (raw) { const parsed = JSON.parse(raw); if (Array.isArray(parsed) && parsed.length) items.value = parsed.map((i: any) => ({ ...i, anim: i.anim === 'bounce' ? 'none' : i.anim })) }
+    if (raw) { const parsed = JSON.parse(raw); if (Array.isArray(parsed) && parsed.length) items.value = parsed.map((i: any) => ({ ...i, anim: ['bounce', 'float'].includes(i.anim) ? 'none' : i.anim })) }
   } catch {}
   window.addEventListener('keydown', onKey)
 })
@@ -199,11 +210,11 @@ const gridStyle = computed(() => showGrid.value ? {
           <div v-if="!items.length" style="position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);text-align:center;pointer-events:none">
             <div><div style="font-size:20px;color:var(--text);font-weight:700;margin-bottom:6px">Empty canvas</div>Drag an asset from the left, or drop an image file here.</div>
           </div>
-          <div :style="{ position: 'absolute', inset: '0', transform: `perspective(1400px) rotateX(${camTilt}deg) rotateZ(${camAngle}deg)`, transformOrigin: '50% 50%' }">
+          <div :style="{ position: 'absolute', inset: '0' }">
           <div v-for="item in items" :key="item.id"
             :style="{ position: 'absolute', left: item.x + 'px', top: item.y + 'px', width: item.size + 'px', height: item.size + 'px', opacity: item.opacity, cursor: 'grab', outline: item.id === selectedId ? '2px dashed var(--accent)' : 'none', outlineOffset: '4px', borderRadius: '6px', touchAction: 'none' }"
             @pointerdown="onItemDown($event, item)" @pointermove="onItemMove($event, item)" @pointerup="onItemUp">
-            <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', transform: `rotate(${item.rotation}deg)`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none', filter: mono && item.type === 'image' ? 'grayscale(1) brightness(1.25)' : 'none' }">
+            <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', transform: `scaleX(${item.mirrored ? -1 : 1}) rotate(${item.rotation}deg)`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none', filter: mono && item.type === 'image' ? 'grayscale(1) brightness(1.25)' : 'none' }">
               <IsoAsset :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" />
             </div>
           </div>
@@ -212,12 +223,13 @@ const gridStyle = computed(() => showGrid.value ? {
       </main>
 
       <aside style="width:264px;flex:none;background:var(--panel);border-left:1px solid var(--line);padding:14px;overflow:auto">
-        <label>Camera</label>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
-          <button v-for="p in CAMERA_PRESETS" :key="p.name" :class="{ active: camAngle === p.angle && camTilt === p.tilt }" @click="camAngle = p.angle; camTilt = p.tilt">{{ p.name }}</button>
+        <label>Camera — TheoTown style</label>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+          <button style="flex:1" @click="rotateCamera(-1)">⟲ Rotate</button>
+          <div style="text-align:center;min-width:74px"><div style="font-weight:800">{{ CAM_DIRS[camDir] }}</div><div style="font-size:11px;color:var(--muted)">{{ camDir * 90 }}° view</div></div>
+          <button style="flex:1" @click="rotateCamera(1)">Rotate ⟳</button>
         </div>
-        <div style="margin-bottom:12px"><label>Angle — {{ camAngle }}°</label><input v-model.number="camAngle" type="range" min="-45" max="45"></div>
-        <div style="margin-bottom:18px"><label>Tilt — {{ camTilt }}°</label><input v-model.number="camTilt" type="range" min="-25" max="60"></div>
+        <p style="font-size:12px;color:var(--muted);line-height:1.55;margin:0 0 18px">Fixed isometric angle, like TheoTown. Rotating turns the whole scene 90° on the grid — assets move to their rotated positions, mirror to show their other side, and layers re-sort by depth.</p>
 
         <label>Scene Colors</label>
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px">

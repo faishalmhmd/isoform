@@ -14,14 +14,12 @@ input[type=color]{padding:2px;height:34px}
 input[type=range]{padding:0}
 label{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:5px}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#2c3247;border-radius:8px}
-@keyframes iso-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-14px)}}
 @keyframes iso-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 @keyframes iso-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
 @keyframes iso-sway{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
 @keyframes iso-slide{0%,100%{transform:translateX(0)}50%{transform:translateX(18px)}}
-.anim-float{animation:iso-float var(--dur,2.4s) ease-in-out infinite}
 .anim-spin{animation:iso-spin var(--dur,5s) linear infinite}
 .anim-pulse{animation:iso-pulse var(--dur,1.8s) ease-in-out infinite}
 .anim-sway{animation:iso-sway var(--dur,2.6s) ease-in-out infinite}
 .anim-slide{animation:iso-slide var(--dur,2.2s) ease-in-out infinite}
-.paused .anim-float,.paused .anim-spin,.paused .anim-pulse,.paused .anim-sway,.paused .anim-slide{animation-play-state:paused}
+.paused .anim-spin,.paused .anim-pulse,.paused .anim-sway,.paused .anim-slide{animation-play-state:paused}
