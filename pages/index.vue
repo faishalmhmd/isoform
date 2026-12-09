@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { toPng } from 'html-to-image'
 
-type Anim = 'none' | 'float' | 'bounce' | 'spin' | 'pulse' | 'sway' | 'slide'
+type Anim = 'none' | 'float' | 'spin' | 'pulse' | 'sway' | 'slide'
 interface Item { id: string, type: string, name: string, x: number, y: number, size: number, rotation: number, opacity: number, color: string, anim: Anim, duration: number, src?: string }
 
 const PALETTE = [
@@ -14,7 +14,7 @@ const PALETTE = [
   { type: 'sphere', name: 'Sphere', color: '#37b6ff' },
   { type: 'stairs', name: 'Stairs', color: '#7ac74f' }
 ]
-const ANIMS: Anim[] = ['none', 'float', 'bounce', 'spin', 'pulse', 'sway', 'slide']
+const ANIMS: Anim[] = ['none', 'float', 'spin', 'pulse', 'sway', 'slide']
 const uid = () => Math.random().toString(36).slice(2, 10)
 
 function sample(): Item[] {
@@ -23,7 +23,7 @@ function sample(): Item[] {
     { id: uid(), type: 'cube', name: 'Cube', x: 660, y: 430, size: 150, rotation: 0, opacity: 1, color: '#6c7cff', anim: 'float', duration: 2.6 },
     { id: uid(), type: 'tower', name: 'Tower', x: 810, y: 380, size: 130, rotation: 0, opacity: 1, color: '#22c7a9', anim: 'none', duration: 2.4 },
     { id: uid(), type: 'pyramid', name: 'Pyramid', x: 540, y: 470, size: 130, rotation: 0, opacity: 1, color: '#ff6b81', anim: 'sway', duration: 3 },
-    { id: uid(), type: 'sphere', name: 'Sphere', x: 790, y: 540, size: 95, rotation: 0, opacity: 1, color: '#37b6ff', anim: 'bounce', duration: 1.8 }
+    { id: uid(), type: 'sphere', name: 'Sphere', x: 790, y: 540, size: 95, rotation: 0, opacity: 1, color: '#37b6ff', anim: 'float', duration: 1.8 }
   ]
 }
 
@@ -34,6 +34,29 @@ const playing = ref(true)
 const showGrid = ref(true)
 const snap = ref(true)
 const zoom = ref(1)
+const camAngle = ref(0)
+const camTilt = ref(0)
+const CAMERA_PRESETS = [
+  { name: 'Normal', angle: 0, tilt: 0 },
+  { name: 'Tilted', angle: -18, tilt: 32 },
+  { name: 'Top Down', angle: 0, tilt: 58 },
+  { name: 'Front', angle: 0, tilt: -18 }
+]
+const bgColor = ref('#12151d')
+const gridColor = ref('#8c9bff')
+const mono = ref(false)
+const inkColor = ref('#eaf6ff')
+const THEME_PRESETS = [
+  { name: 'Dark', bg: '#12151d', grid: '#8c9bff', mono: false, ink: '#eaf6ff' },
+  { name: 'Blueprint', bg: '#0a3a8a', grid: '#ffffff', mono: true, ink: '#eaf6ff' },
+  { name: 'Light', bg: '#eef1f6', grid: '#5b6b8c', mono: false, ink: '#123a7a' }
+]
+function applyTheme(p: typeof THEME_PRESETS[number]) { bgColor.value = p.bg; gridColor.value = p.grid; mono.value = p.mono; inkColor.value = p.ink }
+function effColor(item: Item) { return mono.value ? inkColor.value : item.color }
+function hexA(hex: string, alpha: number) {
+  const n = hex.replace('#', ''); const num = parseInt(n.length === 3 ? n.split('').map(c => c + c).join('') : n, 16)
+  return `rgba(${num >> 16},${(num >> 8) & 255},${num & 255},${alpha})`
+}
 const dropActive = ref(false)
 const stageWrap = ref<HTMLElement | null>(null)
 const stageEl = ref<HTMLElement | null>(null)
@@ -43,7 +66,7 @@ const importInput = ref<HTMLInputElement | null>(null)
 onMounted(() => {
   try {
     const raw = localStorage.getItem('isoform-scene-v1')
-    if (raw) { const parsed = JSON.parse(raw); if (Array.isArray(parsed) && parsed.length) items.value = parsed }
+    if (raw) { const parsed = JSON.parse(raw); if (Array.isArray(parsed) && parsed.length) items.value = parsed.map((i: any) => ({ ...i, anim: i.anim === 'bounce' ? 'none' : i.anim })) }
   } catch {}
   window.addEventListener('keydown', onKey)
 })
@@ -83,16 +106,17 @@ function onDrop(e: DragEvent) {
   if (type) addAsset(type, p.x - 70, p.y - 70)
 }
 
-// move items on canvas
-let drag: { id: string, dx: number, dy: number, moved: boolean } | null = null
+// move items on canvas — delta-based, so dragging still tracks the pointer when the camera is angled/tilted
+let drag: { id: string, startClientX: number, startClientY: number, startX: number, startY: number } | null = null
 function onItemDown(e: PointerEvent, item: Item) {
   selectedId.value = item.id
-  const p = stagePoint(e); drag = { id: item.id, dx: p.x - item.x, dy: p.y - item.y, moved: false }
+  drag = { id: item.id, startClientX: e.clientX, startClientY: e.clientY, startX: item.x, startY: item.y }
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
 }
 function onItemMove(e: PointerEvent, item: Item) {
   if (!drag || drag.id !== item.id) return
-  const p = stagePoint(e); item.x = snapVal(p.x - drag.dx); item.y = snapVal(p.y - drag.dy); drag.moved = true
+  item.x = snapVal(drag.startX + (e.clientX - drag.startClientX) / zoom.value)
+  item.y = snapVal(drag.startY + (e.clientY - drag.startClientY) / zoom.value)
 }
 function onItemUp() { drag = null }
 
@@ -108,7 +132,7 @@ function resetSample() { items.value = sample(); selectedId.value = null }
 
 async function exportPng() {
   if (!stageEl.value) return
-  const url = await toPng(stageEl.value, { pixelRatio: 2, backgroundColor: '#12151d', cacheBust: true })
+  const url = await toPng(stageEl.value, { pixelRatio: 2, backgroundColor: bgColor.value, cacheBust: true })
   const a = document.createElement('a'); a.download = 'isoform.png'; a.href = url; a.click()
 }
 function exportJson() {
@@ -121,9 +145,9 @@ function onImport(e: Event) {
   ;(e.target as HTMLInputElement).value = ''
 }
 const gridStyle = computed(() => showGrid.value ? {
-  backgroundImage: 'repeating-linear-gradient(30deg, rgba(140,155,255,.13) 0 1px, transparent 1px 28px), repeating-linear-gradient(150deg, rgba(140,155,255,.13) 0 1px, transparent 1px 28px), repeating-linear-gradient(90deg, rgba(140,155,255,.07) 0 1px, transparent 1px 28px)',
-  backgroundColor: '#12151d'
-} : { backgroundColor: '#12151d' })
+  backgroundImage: `repeating-linear-gradient(30deg, ${hexA(gridColor.value, .22)} 0 1px, transparent 1px 28px), repeating-linear-gradient(150deg, ${hexA(gridColor.value, .22)} 0 1px, transparent 1px 28px), repeating-linear-gradient(90deg, ${hexA(gridColor.value, .12)} 0 1px, transparent 1px 28px)`,
+  backgroundColor: bgColor.value
+} : { backgroundColor: bgColor.value })
 </script>
 
 <template>
@@ -175,17 +199,38 @@ const gridStyle = computed(() => showGrid.value ? {
           <div v-if="!items.length" style="position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);text-align:center;pointer-events:none">
             <div><div style="font-size:20px;color:var(--text);font-weight:700;margin-bottom:6px">Empty canvas</div>Drag an asset from the left, or drop an image file here.</div>
           </div>
+          <div :style="{ position: 'absolute', inset: '0', transform: `perspective(1400px) rotateX(${camTilt}deg) rotateZ(${camAngle}deg)`, transformOrigin: '50% 50%' }">
           <div v-for="item in items" :key="item.id"
             :style="{ position: 'absolute', left: item.x + 'px', top: item.y + 'px', width: item.size + 'px', height: item.size + 'px', opacity: item.opacity, cursor: 'grab', outline: item.id === selectedId ? '2px dashed var(--accent)' : 'none', outlineOffset: '4px', borderRadius: '6px', touchAction: 'none' }"
             @pointerdown="onItemDown($event, item)" @pointermove="onItemMove($event, item)" @pointerup="onItemUp">
-            <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', transform: `rotate(${item.rotation}deg)`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none' }">
-              <IsoAsset :type="item.type" :color="item.color" :src="item.src" :name="item.name" />
+            <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', transform: `rotate(${item.rotation}deg)`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none', filter: mono && item.type === 'image' ? 'grayscale(1) brightness(1.25)' : 'none' }">
+              <IsoAsset :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" />
             </div>
+          </div>
           </div>
         </div>
       </main>
 
       <aside style="width:264px;flex:none;background:var(--panel);border-left:1px solid var(--line);padding:14px;overflow:auto">
+        <label>Camera</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+          <button v-for="p in CAMERA_PRESETS" :key="p.name" :class="{ active: camAngle === p.angle && camTilt === p.tilt }" @click="camAngle = p.angle; camTilt = p.tilt">{{ p.name }}</button>
+        </div>
+        <div style="margin-bottom:12px"><label>Angle — {{ camAngle }}°</label><input v-model.number="camAngle" type="range" min="-45" max="45"></div>
+        <div style="margin-bottom:18px"><label>Tilt — {{ camTilt }}°</label><input v-model.number="camTilt" type="range" min="-25" max="60"></div>
+
+        <label>Scene Colors</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px">
+          <button v-for="p in THEME_PRESETS" :key="p.name" :class="{ active: bgColor === p.bg && mono === p.mono }" @click="applyTheme(p)">{{ p.name }}</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:12px">
+          <div><label>Background</label><input v-model="bgColor" type="color"></div>
+          <div><label>Grid</label><input v-model="gridColor" type="color"></div>
+        </div>
+        <button :class="{ active: mono }" style="width:100%;margin-bottom:12px" @click="mono = !mono">Blueprint ink: {{ mono ? 'ON' : 'OFF' }}</button>
+        <div v-if="mono" style="margin-bottom:18px"><label>Ink color (all assets)</label><input v-model="inkColor" type="color"></div>
+        <div style="border-top:1px solid var(--line);margin-bottom:16px" />
+
         <template v-if="selected">
           <label>Selected</label>
           <div style="font-weight:700;margin-bottom:12px">{{ selected.name }} <span style="color:var(--muted);font-weight:400;font-size:12px">{{ selected.type }}</span></div>
