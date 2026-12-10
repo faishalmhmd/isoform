@@ -153,32 +153,36 @@ const dark = computed(() => shade(props.color, -78))
     </template>
     <template v-else-if="type === 'forklift'">
       <polygon points="60,60 120,90 60,120 0,90" :fill="right" opacity="0.45" :stroke="right" :stroke-width="(radius || 0) * 0.4" />
-      <polygon points="74,82 110,100 110,104 74,87" :fill="dark" opacity="0.6" />
-      <polygon points="82,86 118,104 118,108 82,91" :fill="dark" />
-      <polygon points="24,72 64,52 88,64 48,84" :fill="top" />
-      <polygon points="24,72 48,84 48,102 24,90" :fill="left" />
-      <polygon points="48,84 88,64 88,82 48,102" :fill="right" />
-      <polygon points="28,76 44,84 44,97 28,89" :fill="dark" opacity="0.5" />
-      <circle cx="36" cy="99" r="7" :fill="dark" /><circle cx="36" cy="99" r="2.5" :fill="top" />
-      <circle cx="74" cy="93" r="6" :fill="dark" /><circle cx="74" cy="93" r="2" :fill="top" />
-      <polygon points="34,66 50,58 50,68 34,74" :fill="dark" opacity="0.7" />
-      <g :stroke="dark" stroke-width="3"><line x1="24" y1="72" x2="24" y2="42" /><line x1="64" y1="52" x2="64" y2="22" /><line x1="88" y1="64" x2="88" y2="34" /><line x1="48" y1="84" x2="48" y2="54" /></g>
-      <polygon points="24,42 64,22 88,34 48,54" :fill="left" fill-opacity="0.25" :stroke="dark" stroke-width="3" />
-      <polygon points="91,20 96,22 96,78 91,76" :fill="dark" />
-      <polygon points="104,27 109,29 109,85 104,83" :fill="dark" />
-      <polygon points="91,36 109,45 109,50 91,41" :fill="dark" />
-      <polygon points="91,58 109,67 109,72 91,63" :fill="dark" />
+      <polygon points="81,83.5 100,93 100,96.5 81,87" :fill="dark" opacity="0.55" />
+      <polygon points="88,87 107,96.5 107,100 88,90.5" :fill="dark" />
+      <polygon points="8,68 48,48 76,62 36,82" :fill="top" />
+      <polygon points="8,68 36,82 36,98 8,84" :fill="left" />
+      <polygon points="36,82 76,62 76,78 36,98" :fill="right" />
+      <polygon points="12,72 28,80 28,94 12,86" :fill="dark" opacity="0.45" />
+      <circle cx="22" cy="92" r="6" :fill="dark" /><circle cx="62" cy="88" r="6.5" :fill="dark" />
+      <polygon points="24,60 40,52 46,57 30,65" :fill="dark" />
+      <g :stroke="dark" stroke-width="3"><line x1="14" y1="66" x2="14" y2="42" /><line x1="46" y1="48" x2="46" y2="24" /><line x1="70" y1="60" x2="70" y2="36" /><line x1="36" y1="80" x2="36" y2="56" /></g>
+      <polygon points="14,42 46,24 70,36 36,56" :fill="left" fill-opacity="0.18" :stroke="dark" stroke-width="2.5" />
+      <polygon points="78,12 83,14 83,84 78,82" :fill="dark" />
+      <polygon points="86,16 92,19 92,90 86,87" :fill="dark" />
+      <polygon points="78,26 92,33 92,38 78,31" :fill="dark" />
+      <polygon points="78,46 92,53 92,58 78,51" :fill="dark" />
+      <polygon points="78,66 92,73 92,78 78,71" :fill="dark" />
     </template>
     <template v-else-if="type === 'truck'">
       <polygon points="60,60 120,90 60,120 0,90" :fill="right" opacity="0.45" :stroke="right" :stroke-width="(radius || 0) * 0.4" />
-      <polygon points="8,38 56,14 92,32 44,56" :fill="top" />
-      <polygon points="8,38 44,56 44,98 8,80" :fill="left" />
-      <polygon points="44,56 92,32 92,74 44,98" :fill="right" />
-      <polygon points="76,62 104,48 116,54 88,68" :fill="top" />
-      <polygon points="76,62 88,68 88,90 76,84" :fill="left" />
-      <polygon points="88,68 116,54 116,76 88,90" :fill="right" />
-      <polygon points="93,65 110,57 110,67 93,75" :fill="top" opacity="0.85" />
-      <circle cx="28" cy="94" r="6.5" :fill="dark" /><circle cx="64" cy="90" r="6.5" :fill="dark" /><circle cx="102" cy="84" r="6" :fill="dark" />
+      <circle cx="28" cy="88" r="7" :fill="dark" /><circle cx="62" cy="90" r="7" :fill="dark" /><circle cx="98" cy="79" r="6.5" :fill="dark" />
+      <polygon points="10,36 58,12 94,30 46,54" :fill="top" />
+      <polygon points="10,36 46,54 46,96 10,78" :fill="left" />
+      <polygon points="46,54 94,30 94,72 46,96" :fill="right" />
+      <line x1="70" y1="42" x2="70" y2="84" stroke="rgba(0,0,0,.18)" stroke-width="2.5" />
+      <line x1="46" y1="66" x2="94" y2="42" stroke="rgba(255,255,255,.25)" stroke-width="3" />
+      <polygon points="68,58 100,42 112,48 80,64" :fill="top" />
+      <polygon points="68,58 80,64 80,86 68,80" :fill="left" />
+      <polygon points="80,64 112,48 112,70 80,86" :fill="right" />
+      <polygon points="84,63 108,51 108,61 84,73" :fill="top" opacity="0.9" />
+      <polygon points="71,61 78,65 78,73 71,69" :fill="top" opacity="0.8" />
+      <polygon points="104,68 112,64 112,70 104,74" fill="#ffe9a8" />
     </template>
     <template v-else-if="type === 'rack'">
       <polygon points="60,60 120,90 60,120 0,90" :fill="right" opacity="0.45" :stroke="right" :stroke-width="(radius || 0) * 0.4" />
