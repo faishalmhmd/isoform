@@ -171,28 +171,38 @@ const CAM_CENTRE = { x: 810, y: 495 }
 const camDir = ref(0)
 const CAM_DIRS = ['South', 'East', 'North', 'West']
 const camAnimating = ref(false)
+const worldEl = ref<HTMLElement | null>(null)
 function rotateCamera(step: 1 | -1) {
   if (!items.value.length || camAnimating.value) return
   camDir.value = (camDir.value + step + 4) % 4
-  const starts = items.value.map(item => {
+  // Exact end positions via the discrete transform around the lattice centre.
+  const finals = items.value.map(item => {
     const a = anchorOf(item)
     const dx = a.x - CAM_CENTRE.x, dy = a.y - CAM_CENTRE.y
-    return { item, u: (dx / 30 + dy / 15) / 2, v: (dy / 15 - dx / 30) / 2, ex: step === 1 ? CAM_CENTRE.x + 2 * dy : CAM_CENTRE.x - 2 * dy, ey: step === 1 ? CAM_CENTRE.y - dx / 2 : CAM_CENTRE.y + dx / 2 }
+    return { item, x: (step === 1 ? CAM_CENTRE.x + 2 * dy : CAM_CENTRE.x - 2 * dy) - item.size / 2, y: (step === 1 ? CAM_CENTRE.y - dx / 2 : CAM_CENTRE.y + dx / 2) - item.size * .75 }
   })
+  const applyFinals = () => {
+    for (const f of finals) { f.item.x = f.x; f.item.y = f.y; f.item.mirrored = !f.item.mirrored }
+    items.value.sort((a, b) => (a.y + a.size / 2) - (b.y + b.size / 2))
+  }
+  const el = worldEl.value
+  if (!el) { applyFinals(); return }
+  // Animate the CAMERA, not the objects: the whole world layer (grid, floors,
+  // cables, sprites) is transformed by the orbit projection
+  // M(th) = D * Rot(th) * D^-1 with D = diag(2,1) — a plain rotation seen
+  // through the iso squash. At th = -/+90deg M equals the discrete iso
+  // rotation exactly, so swapping to the exact end positions is seamless.
   camAnimating.value = true
-  const DURATION = 420, t0 = performance.now()
+  el.style.transformOrigin = `${CAM_CENTRE.x}px ${CAM_CENTRE.y}px`
+  const DURATION = 450, t0 = performance.now()
   const tick = (now: number) => {
     const raw = Math.min(1, (now - t0) / DURATION)
     const t = raw < .5 ? 4 * raw ** 3 : 1 - ((-2 * raw + 2) ** 3) / 2
     const th = step * -Math.PI / 2 * t, cos = Math.cos(th), sin = Math.sin(th)
-    for (const s of starts) {
-      const ru = s.u * cos - s.v * sin, rv = s.u * sin + s.v * cos
-      s.item.x = CAM_CENTRE.x + 30 * (ru - rv) - s.item.size / 2
-      s.item.y = CAM_CENTRE.y + 15 * (ru + rv) - s.item.size * .75
-    }
+    el.style.transform = `matrix(${cos}, ${sin / 2}, ${-2 * sin}, ${cos}, 0, 0)`
     if (raw < 1) { requestAnimationFrame(tick); return }
-    for (const s of starts) { s.item.x = s.ex - s.item.size / 2; s.item.y = s.ey - s.item.size * .75; s.item.mirrored = !s.item.mirrored }
-    items.value.sort((a, b) => (a.y + a.size / 2) - (b.y + b.size / 2))
+    applyFinals()
+    el.style.transform = ''
     camAnimating.value = false
   }
   requestAnimationFrame(tick)
@@ -409,10 +419,12 @@ function onImport(e: Event) {
   }).catch(() => alert('Invalid scene JSON'))
   ;(e.target as HTMLInputElement).value = ''
 }
-const gridStyle = computed(() => {
-  if (!showGrid.value) return { backgroundColor: bgColor.value }
+// The grid lives on the world layer (not the stage) so it rotates WITH the
+// camera during a view rotation; the stage keeps only the flat bg color.
+const worldStyle = computed(() => {
+  if (!showGrid.value) return {}
   const diamond = `<svg xmlns='http://www.w3.org/2000/svg' width='${GRID_W}' height='${GRID_H}'><path d='M${GRID_W / 2} 0 L${GRID_W} ${GRID_H / 2} L${GRID_W / 2} ${GRID_H} L0 ${GRID_H / 2} Z' fill='none' stroke='${gridColor.value}' stroke-opacity='0.35'/></svg>`
-  return { backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(diamond)}")`, backgroundSize: `${GRID_W}px ${GRID_H}px`, backgroundColor: bgColor.value }
+  return { backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(diamond)}")`, backgroundSize: `${GRID_W}px ${GRID_H}px` }
 })
 </script>
 
@@ -627,11 +639,11 @@ const gridStyle = computed(() => {
       <div v-if="dropActive" class="fixed z-30 grid place-items-center rounded-2xl border-2 border-dashed pointer-events-none font-bold" style="inset:16px 16px 16px 316px;border-color:var(--brand);background:rgba(108,124,255,.08)">Drop to add asset</div>
 
       <div ref="stageEl" :class="{ paused: !playing }" @click.self="clearSelection()" @dragover.prevent="dropActive = true" @dragleave="dropActive = false" @drop.prevent="onDrop"
-        :style="{ ...gridStyle, width: '1600px', height: '1000px', position: 'relative', transform: `scale(${zoom})`, transformOrigin: 'top left' }">
+        :style="{ backgroundColor: bgColor, width: '1600px', height: '1000px', position: 'relative', transform: `scale(${zoom})`, transformOrigin: 'top left' }">
         <div v-if="!items.length" style="position:absolute;inset:0;display:grid;place-items:center;color:var(--muted2);text-align:center;pointer-events:none">
           <div><div style="font-size:20px;color:var(--text);font-weight:700;margin-bottom:6px">Empty view</div>Add components from the left panel, or drop an image file here.</div>
         </div>
-        <div :style="{ position: 'absolute', inset: '0' }" @click.self="clearSelection()">
+        <div ref="worldEl" :style="{ position: 'absolute', inset: '0', ...worldStyle }" @click.self="clearSelection()">
         <svg v-if="sceneFloor" width="1600" height="1000" style="position:absolute;inset:0;pointer-events:none">
           <polygon points="800,290 1280,530 800,770 320,530" :fill="hexA(floorColor, .55)" :stroke="hexA(gridColor, .5)" stroke-width="2" />
           <polygon points="320,530 800,770 1280,530 1280,548 800,788 320,548" :fill="hexA(floorColor, .85)" />
