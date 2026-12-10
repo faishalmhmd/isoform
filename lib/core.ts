@@ -1,7 +1,7 @@
 // Shared model types, grid math and the sample scene — the "CoordsUtils"
 // layer of Isoform (projection + snapping), independent of any store/UI.
 export type Anim = 'none' | 'spin' | 'pulse' | 'slide'
-export interface Item { id: string, type: string, name: string, x: number, y: number, size: number, rotation: number, opacity: number, color: string, anim: Anim, duration: number, src?: string, mirrored?: boolean, label?: string, notes?: string, fields?: { k: string, v: string }[] }
+export interface Item { id: string, type: string, name: string, x: number, y: number, size: number, rotation: number, opacity: number, color: string, anim: Anim, duration: number, src?: string, mirrored?: boolean, followCam?: boolean, label?: string, notes?: string, fields?: { k: string, v: string }[] }
 export interface Connector { id: string, from: string, to: string, color: string, width: number, dashed: boolean, label?: string, style?: 'elbow' | 'curve' | 'auto', flow?: boolean }
 export interface View { id: string, name: string, items: Item[], connectors: Connector[] }
 

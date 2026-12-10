@@ -118,7 +118,8 @@ const gridEl = ref<HTMLElement | null>(null)
 // The ground (grid layer, scene floor, floor/zone items) is transformed by the
 // same matrix, so the whole world turns coherently. Device sprites are never
 // sheared (that read as "stretching") — they ride the orbit as upright
-// billboards and mirror once at the halfway angle, like 2D iso games do.
+// billboards and mirror once at the halfway angle, like 2D iso games do —
+// unless the item follows the camera, in which case it never mirrors.
 // Rotation is around the current view centre snapped to the lattice, and the
 // end state uses the exact discrete transform: no drift over 4 clicks.
 function rotateCamera(step: 1 | -1) {
@@ -138,7 +139,7 @@ function rotateCamera(step: 1 | -1) {
     items.value.sort((a, b) => (a.y + a.size / 2) - (b.y + b.size / 2))
   }
   const world = worldEl.value
-  if (!world) { applyPositions(); for (const f of finals) f.item.mirrored = !f.item.mirrored; return }
+  if (!world) { applyPositions(); for (const f of finals) if (!f.item.followCam) f.item.mirrored = !f.item.mirrored; return }
   const starts = items.value.map(item => anchorOf(item))
   const ground = Array.from(world.querySelectorAll<HTMLElement>('.orbit-ground, .orbit-ground-item'))
   for (const el of ground) if (el.classList.contains('orbit-ground')) el.style.transformOrigin = `${C.x}px ${C.y}px`
@@ -157,7 +158,7 @@ function rotateCamera(step: 1 | -1) {
       })
       const m = `matrix(${a}, ${b}, ${c}, ${d}, 0, 0)`
       for (const el of ground) el.style.transform = m
-      if (!mirrored && Math.abs(o.deg) >= 45) { mirrored = true; for (const it of items.value) it.mirrored = !it.mirrored }
+      if (!mirrored && Math.abs(o.deg) >= 45) { mirrored = true; for (const it of items.value) if (!it.followCam) it.mirrored = !it.mirrored }
     },
     onComplete: () => {
       applyPositions()
@@ -482,6 +483,10 @@ const worldStyle = computed(() => {
             <span class="text-sm">Flip (mirror)</span>
             <Switch :model-value="!!selected.mirrored" @update:model-value="(v: boolean) => selected!.mirrored = v" />
           </div>
+          <div class="flex items-center justify-between mb-3.5">
+            <span class="text-sm">Follow camera</span>
+            <Switch :model-value="!!selected.followCam" @update:model-value="(v: boolean) => selected!.followCam = v" />
+          </div>
           <div class="grid grid-cols-2 gap-2">
             <Button size="sm" variant="outline" @click="moveLayer(1)">Bring fwd</Button>
             <Button size="sm" variant="outline" @click="moveLayer(-1)">Send back</Button>
@@ -694,6 +699,10 @@ const worldStyle = computed(() => {
         <div class="flex items-center justify-between mb-3">
           <span class="text-sm">Flip (mirror)</span>
           <Switch :model-value="!!ctxItem.mirrored" @update:model-value="(v: boolean) => ctxItem!.mirrored = v" />
+        </div>
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-sm">Follow camera</span>
+          <Switch :model-value="!!ctxItem.followCam" @update:model-value="(v: boolean) => ctxItem!.followCam = v" />
         </div>
         <Separator class="my-3" />
         <div class="grid grid-cols-2 gap-2">
