@@ -34,3 +34,7 @@ library (A*) for connector auto-routing, chroma-js for colour work, Zod
 schemas validating imported projects and saved scenes, and shadcn-vue UI
 components. Rendering is DOM + SVG with a hand-rolled isometric projection
 (`lib/core.ts`).
+
+## Asset credits
+
+- Forklift and Truck sprites: vectorised from CC0 (public domain) 3D models by 3DAssets.dev ("Pixel Modern Supermarket" forklift + delivery lorry), rendered at the app isometric angle and traced to SVG; fills are bound to the item colour shades.
