@@ -1,17 +1,20 @@
 # Isoform
 
-Isometric design & animation studio — directly in the browser, no landing page.
-Open the app and you are on the canvas.
+Isometric diagram studio for **networks, homes, racks, architecture — anything you want to map**,
+in the spirit of [Isoflow](https://isoflow.io). No landing page: open the app and you are on the canvas.
+The sample scene is a small home network.
 
 ## Features
-- **Isometric grid canvas** (fine 60×30 diamond tiles) with zoom and toggleable grid. Movement and sizing are **per-pixel** — no snapping — and a selected asset can be manipulated directly with the cursor: drag to move, drag its corner handle to resize, drag its top handle to rotate
-- **Drag & drop assets**: drag built-in assets (Floor, Cube, Tower, Slab, Pyramid, Cylinder, Cone, Sphere, Stairs) from the palette onto the canvas, click to add, or drop your own image files straight onto the canvas. Floor tiles are sent to the back automatically, and a toggleable scene floor plane (with its own color) can be switched on in Scene Colors
-- **Move / compose**: drag assets around the canvas, layer them, duplicate (`Ctrl+D`), delete (`Del`)
-- **Inspector**: recolor (isometric top/left/right shading is derived from one base color), resize, rotate, opacity, exact X/Y
+- **Node library for networks & homes**: Internet (cloud), Router, Switch, Firewall, Server, Storage/NAS, PC, Laptop, Wi-Fi AP, Camera, Printer, Phone, House — plus generic shapes (Floor, Cube, Tower, Slab, Pyramid, Cylinder, Cone, Sphere, Stairs) and text boxes
+- **Connectors**: Connect mode (toolbar) — click one node, then another, to draw a cable between them. Cables route with an isometric elbow along the grid axes, follow nodes when they move or the camera rotates, and can be selected to change color, width, or make them dashed
+- **Labels**: every node can carry a label shown under it; text boxes render their text directly on the canvas
+- **Drag & drop**: drag nodes from the palette onto the canvas, click to add, or drop your own image files straight onto the canvas
+- **Direct manipulation**: drag to move (per-pixel), corner handle to resize, top handle to rotate; inspector for color, size, rotation, opacity and exact X/Y
+- **Isometric grid canvas** (fine 60×30 diamond tiles) with zoom and toggleable grid
+- **Camera (TheoTown-style)**: fixed isometric angle; rotate the view in 4 × 90° steps (South / East / North / West) — positions rotate on the grid, assets mirror, layers re-sort by depth, connectors follow
+- **Scene colors**: Dark / Blueprint (blue background, white grid, single ink color for all assets) / Light presets, plus custom background, grid, floor and ink colors
 - **Animation per asset**: spin, pulse, slide — with per-asset duration and a global play/pause
-- **Camera (TheoTown-style)**: fixed isometric angle; rotate the view in 4 × 90° steps (South / East / North / West). Asset positions rotate on the iso grid around the scene centre, assets mirror to show their other side, and layers re-sort by depth
-- **Scene colors**: Dark / Blueprint (blue background, white grid, single ink color for all assets) / Light presets, plus custom background, grid and ink colors
-- **Export**: PNG (2x) and scene JSON; import scene JSON back
+- **Export**: PNG (2x) and scene JSON (items + connectors); import scene JSON back (older item-only JSON still works)
 - Scene auto-saves to `localStorage`
 
 ## Run
