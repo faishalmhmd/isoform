@@ -10,7 +10,7 @@ import { Separator } from '@/components/ui/separator'
 
 type Anim = 'none' | 'spin' | 'pulse' | 'slide'
 interface Item { id: string, type: string, name: string, x: number, y: number, size: number, rotation: number, opacity: number, color: string, anim: Anim, duration: number, src?: string, mirrored?: boolean, label?: string, notes?: string, fields?: { k: string, v: string }[] }
-interface Connector { id: string, from: string, to: string, color: string, width: number, dashed: boolean, label?: string }
+interface Connector { id: string, from: string, to: string, color: string, width: number, dashed: boolean, label?: string, style?: 'elbow' | 'curve', flow?: boolean }
 interface View { id: string, name: string, items: Item[], connectors: Connector[] }
 
 const PALETTE_NETWORK = [
@@ -124,13 +124,25 @@ function connBend(c: Connector) {
   const a = items.value.find(i => i.id === c.from), b = items.value.find(i => i.id === c.to)
   if (!a || !b) return null
   const p = anchorOf(a), q = anchorOf(b)
+  if (c.style === 'curve') {
+    const c1 = curveControls(p, q)[0], c2 = curveControls(p, q)[1]
+    return { x: (p.x + 3 * c1.x + 3 * c2.x + q.x) / 8, y: (p.y + 3 * c1.y + 3 * c2.y + q.y) / 8 }
+  }
   const dx = q.x - p.x, dy = q.y - p.y
   return { x: p.x + (dx / 60 + dy / 30) / 2 * 60, y: p.y + (dx / 60 + dy / 30) / 2 * 30 }
+}
+function curveControls(p: { x: number, y: number }, q: { x: number, y: number }) {
+  const dx = q.x - p.x, dy = q.y - p.y
+  const dist = Math.hypot(dx, dy) || 1
+  const px = -dy / dist * dist * 0.22, py = dx / dist * dist * 0.22
+  return [{ x: p.x + dx * 0.3 + px, y: p.y + dy * 0.3 + py }, { x: p.x + dx * 0.7 + px, y: p.y + dy * 0.7 + py }]
 }
 function connPath(c: Connector) {
   const a = items.value.find(i => i.id === c.from), b = items.value.find(i => i.id === c.to)
   if (!a || !b) return ''
-  const p = anchorOf(a), q = anchorOf(b), bend = connBend(c)!
+  const p = anchorOf(a), q = anchorOf(b)
+  if (c.style === 'curve') { const [c1, c2] = curveControls(p, q); return `M ${p.x} ${p.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${q.x} ${q.y}` }
+  const bend = connBend(c)!
   return `M ${p.x} ${p.y} L ${bend.x} ${bend.y} L ${q.x} ${q.y}`
 }
 // right-click adjust menu (item or connector) — replaces the sidebar inspector
@@ -184,6 +196,26 @@ function rotateCamera(step: 1 | -1) {
   }
   requestAnimationFrame(tick)
 }
+// Right-drag on empty canvas pans the camera (scrolls the stage). It only
+// starts when the press lands on the stage/background, so a right-click on an
+// item still opens its adjust menu; the browser menu is suppressed on stage.
+let pan: { startX: number, startY: number, sl: number, st: number } | null = null
+const panning = ref(false)
+function onPanDown(e: PointerEvent) {
+  if (e.button !== 2) return
+  const t = e.target as HTMLElement
+  if (t.closest('[data-item]') || t.closest('button') || t.closest('input') || t.closest('select')) return
+  pan = { startX: e.clientX, startY: e.clientY, sl: stageWrap.value?.scrollLeft || 0, st: stageWrap.value?.scrollTop || 0 }
+  panning.value = true
+  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+}
+function onPanMove(e: PointerEvent) {
+  if (!pan || !stageWrap.value) return
+  stageWrap.value.scrollLeft = pan.sl - (e.clientX - pan.startX)
+  stageWrap.value.scrollTop = pan.st - (e.clientY - pan.startY)
+}
+function onPanUp() { pan = null; panning.value = false }
+function onStageCtx(e: MouseEvent) { e.preventDefault() }
 const bgColor = ref('#eceff4')
 const gridColor = ref('#aebdd6')
 const sceneFloor = ref(false)
@@ -289,7 +321,7 @@ function onItemDown(e: PointerEvent, item: Item) {
     if (!connectSource.value) { connectSource.value = item.id; return }
     if (connectSource.value === item.id) { connectSource.value = null; return }
     if (!connectors.value.some(c => (c.from === connectSource.value && c.to === item.id) || (c.from === item.id && c.to === connectSource.value))) {
-      connectors.value.push({ id: uid(), from: connectSource.value, to: item.id, color: '#8c9bff', width: 2.5, dashed: false })
+      connectors.value.push({ id: uid(), from: connectSource.value, to: item.id, color: '#8c9bff', width: 2.5, dashed: false, style: 'elbow', flow: true })
     }
     connectSource.value = item.id
     return
@@ -304,17 +336,25 @@ function onItemMove(e: PointerEvent, item: Item) {
 }
 function onItemUp() { drag = null }
 
-// direct manipulation with the cursor: corner handle resizes
-let manip: { id: string, left: number } | null = null
+// Isometric resize via the corner handle: the pointer's movement is projected
+// onto the grid's edge direction (2,1) — dSize = 0.8*dx + 0.4*dy — so the
+// footprint grows cell by cell along the iso axes instead of in raw screen
+// pixels. The diamond's top vertex stays anchored while it grows.
+let manip: { id: string, startClientX: number, startClientY: number, startSize: number, topX: number, topY: number } | null = null
 function onHandleDown(e: PointerEvent, item: Item) {
   e.stopPropagation(); selectedId.value = item.id
-  const rect = (e.currentTarget as HTMLElement).closest('[data-item]')!.getBoundingClientRect()
-  manip = { id: item.id, left: rect.left }
+  manip = { id: item.id, startClientX: e.clientX, startClientY: e.clientY, startSize: item.size, topX: item.x + item.size / 2, topY: item.y + item.size / 2 }
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
 }
 function onHandleMove(e: PointerEvent, item: Item) {
   if (!manip || manip.id !== item.id) return
-  item.size = Math.max(20, Math.min(800, Math.round((e.clientX - manip.left) / zoom.value))); snapSize(item); snapItem(item)
+  const dx = (e.clientX - manip.startClientX) / zoom.value, dy = (e.clientY - manip.startClientY) / zoom.value
+  const raw = manip.startSize + 0.8 * dx + 0.4 * dy
+  const size = GRID_TYPES.has(item.type) ? Math.max(60, Math.min(720, Math.round(raw / 60) * 60)) : Math.max(24, Math.min(800, Math.round(raw)))
+  if (size === item.size) return
+  item.size = size
+  item.x = manip.topX - size / 2; item.y = manip.topY - size / 2
+  snapItem(item)
 }
 function onHandleUp() { manip = null }
 
@@ -544,12 +584,12 @@ const gridStyle = computed(() => {
             <Button size="sm" variant="ghost" class="text-destructive hover:text-destructive" @click="clearAll">Clear view</Button>
           </div>
           <input ref="importInput" type="file" accept="application/json" hidden @change="onImport">
-          <p class="text-xs text-muted-foreground leading-relaxed mt-4 mb-0">Use <b class="text-foreground">Connect</b> mode to draw cables, <b class="text-foreground">right-click</b> any item or cable for quick adjust. <b class="text-foreground">Del</b> removes, <b class="text-foreground">Ctrl+D</b> duplicates.</p>
+          <p class="text-xs text-muted-foreground leading-relaxed mt-4 mb-0">Use <b class="text-foreground">Connect</b> mode to draw cables, <b class="text-foreground">right-click</b> any item or cable for quick adjust, <b class="text-foreground">right-drag</b> the empty canvas to pan. <b class="text-foreground">Del</b> removes, <b class="text-foreground">Ctrl+D</b> duplicates.</p>
         </template>
       </div>
     </aside>
 
-    <main ref="stageWrap" class="flex-1 overflow-auto relative bg-[#0b0d12] min-w-0" @click.self="selectedId = null; selectedConnId = null; connectSource = null; ctx = null">
+    <main ref="stageWrap" class="flex-1 overflow-auto relative bg-[#0b0d12] min-w-0" :class="panning ? 'cursor-grabbing select-none' : ''" @click.self="selectedId = null; selectedConnId = null; connectSource = null; ctx = null" @pointerdown="onPanDown" @pointermove="onPanMove" @pointerup="onPanUp" @contextmenu="onStageCtx">
       <!-- floating toolbar, like Isoflow -->
       <div class="sticky top-3 z-40 flex justify-center pointer-events-none">
         <div class="pointer-events-auto flex items-center gap-1 rounded-full border bg-popover/95 backdrop-blur px-2 py-1.5 shadow-2xl">
@@ -586,6 +626,7 @@ const gridStyle = computed(() => {
           <g v-for="c in connectors" :key="c.id">
             <path :d="connPath(c)" fill="none" stroke="transparent" stroke-width="14" style="pointer-events:stroke;cursor:pointer" @click.stop="selectedConnId = c.id; selectedId = null; ctx = null" @contextmenu="onConnContext($event, c)" />
             <path :d="connPath(c)" fill="none" :stroke="c.id === selectedConnId ? '#ffb020' : c.color" :stroke-width="c.id === selectedConnId ? c.width + 1.5 : c.width" :stroke-dasharray="c.dashed ? '8 6' : 'none'" stroke-linejoin="round" stroke-linecap="round" style="pointer-events:none" />
+            <path v-if="c.flow !== false" :d="connPath(c)" fill="none" stroke="#ffffff" :stroke-width="Math.max(2, c.width)" stroke-linecap="round" stroke-dasharray="0.1 11.9" class="flow-line" opacity="0.9" style="pointer-events:none" />
             <template v-if="connEnds(c)">
               <circle :cx="connEnds(c)!.p.x" :cy="connEnds(c)!.p.y" r="4" :fill="c.id === selectedConnId ? '#ffb020' : c.color" style="pointer-events:none" />
               <circle :cx="connEnds(c)!.q.x" :cy="connEnds(c)!.q.y" r="4" :fill="c.id === selectedConnId ? '#ffb020' : c.color" style="pointer-events:none" />
@@ -676,6 +717,17 @@ const gridStyle = computed(() => {
         <div class="flex items-center justify-between mb-3">
           <span class="text-sm">Dashed</span>
           <Switch :model-value="ctxConn.dashed" @update:model-value="(v: boolean) => ctxConn!.dashed = v" />
+        </div>
+        <div class="mb-3">
+          <Label>Path style</Label>
+          <div class="grid grid-cols-2 gap-1 rounded-lg border p-1">
+            <Button size="sm" :variant="(ctxConn.style || 'elbow') === 'elbow' ? 'default' : 'ghost'" @click="ctxConn.style = 'elbow'">Grid elbow</Button>
+            <Button size="sm" :variant="ctxConn.style === 'curve' ? 'default' : 'ghost'" @click="ctxConn.style = 'curve'">Curve</Button>
+          </div>
+        </div>
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-sm">Flow animation</span>
+          <Switch :model-value="ctxConn.flow !== false" @update:model-value="(v: boolean) => ctxConn!.flow = v" />
         </div>
         <Button size="sm" variant="destructive" class="w-full" @click="selectedConnId = ctxConn.id; removeSelectedConn()">Delete connector</Button>
       </template>

@@ -76,3 +76,8 @@
 .anim-pulse { animation: iso-pulse var(--dur, 1.8s) ease-in-out infinite; }
 .anim-slide { animation: iso-slide var(--dur, 2.2s) ease-in-out infinite; }
 .paused .anim-spin, .paused .anim-pulse, .paused .anim-slide { animation-play-state: paused; }
+
+/* connector flow — pulses travelling along the cable */
+@keyframes iso-flow { to { stroke-dashoffset: -48; } }
+.flow-line { animation: iso-flow 1.6s linear infinite; }
+.paused .flow-line { animation-play-state: paused; }
