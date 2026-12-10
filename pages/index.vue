@@ -15,31 +15,31 @@ interface Connector { id: string, from: string, to: string, color: string, width
 interface View { id: string, name: string, items: Item[], connectors: Connector[] }
 
 const PALETTE_NETWORK = [
-  { type: 'cloud', name: 'Internet', color: '#37b6ff' },
+  { type: 'cloud', name: 'Internet', color: '#7d8bff' },
   { type: 'router', name: 'Router', color: '#6c7cff' },
-  { type: 'switch', name: 'Switch', color: '#22c7a9' },
-  { type: 'firewall', name: 'Firewall', color: '#ff6b81' },
-  { type: 'server', name: 'Server', color: '#9b6bff' },
-  { type: 'storage', name: 'Storage / NAS', color: '#ffb020' },
-  { type: 'desktop', name: 'PC', color: '#4f8cff' },
-  { type: 'laptop', name: 'Laptop', color: '#7ac74f' },
-  { type: 'wifi', name: 'Wi-Fi AP', color: '#22c7a9' },
-  { type: 'camera', name: 'Camera', color: '#8d99ae' },
-  { type: 'printer', name: 'Printer', color: '#c0c6d4' },
-  { type: 'phone', name: 'Phone', color: '#ff8a3d' },
-  { type: 'house', name: 'House', color: '#ffb020' }
+  { type: 'switch', name: 'Switch', color: '#5d6fe0' },
+  { type: 'firewall', name: 'Firewall', color: '#7683e8' },
+  { type: 'server', name: 'Server', color: '#6673d9' },
+  { type: 'storage', name: 'Storage / NAS', color: '#8290f2' },
+  { type: 'desktop', name: 'PC', color: '#7180ee' },
+  { type: 'laptop', name: 'Laptop', color: '#5a68d2' },
+  { type: 'wifi', name: 'Wi-Fi AP', color: '#7689f5' },
+  { type: 'camera', name: 'Camera', color: '#7c88ab' },
+  { type: 'printer', name: 'Printer', color: '#9aa5c4' },
+  { type: 'phone', name: 'Phone', color: '#6f7de6' },
+  { type: 'house', name: 'House', color: '#7a86e0' }
 ]
 const PALETTE_SHAPES = [
   { type: 'floor', name: 'Floor', color: '#8c9bff' },
   { type: 'cube', name: 'Cube', color: '#6c7cff' },
-  { type: 'tower', name: 'Tower', color: '#22c7a9' },
-  { type: 'slab', name: 'Slab', color: '#ffb020' },
-  { type: 'pyramid', name: 'Pyramid', color: '#ff6b81' },
-  { type: 'cylinder', name: 'Cylinder', color: '#9b6bff' },
-  { type: 'cone', name: 'Cone', color: '#ff8a3d' },
-  { type: 'stairs', name: 'Stairs', color: '#7ac74f' },
+  { type: 'tower', name: 'Tower', color: '#5d6fe0' },
+  { type: 'slab', name: 'Slab', color: '#7d8bff' },
+  { type: 'pyramid', name: 'Pyramid', color: '#6673d9' },
+  { type: 'cylinder', name: 'Cylinder', color: '#7180ee' },
+  { type: 'cone', name: 'Cone', color: '#5a68d2' },
+  { type: 'stairs', name: 'Stairs', color: '#7683e8' },
   { type: 'zone', name: 'Zone', color: '#6c7cff' },
-  { type: 'text', name: 'Text Box', color: '#eef0f7' }
+  { type: 'text', name: 'Text Box', color: '#3c4a7a' }
 ]
 const PALETTE = [...PALETTE_NETWORK, ...PALETTE_SHAPES]
 const NETWORK_TYPES = new Set(PALETTE_NETWORK.map(p => p.type))
@@ -76,14 +76,14 @@ function sample(): { items: Item[], connectors: Connector[] } {
   const mk = (type: string, name: string, x: number, y: number, size: number, color: string, label = ''): Item =>
     ({ id: uid(), type, name, x, y, size, rotation: 0, opacity: 1, color, anim: 'none', duration: 2.4, label })
   const floor = mk('floor', 'Floor', 520, 230, 520, '#8c9bff')
-  const cloud = mk('cloud', 'Internet', 400, 320, 110, '#37b6ff', 'Internet')
+  const cloud = mk('cloud', 'Internet', 400, 320, 110, '#7d8bff', 'Internet')
   const router = mk('router', 'Router', 610, 390, 120, '#6c7cff', 'Router')
-  const sw = mk('switch', 'Switch', 830, 460, 120, '#22c7a9', 'Switch')
-  const server = mk('server', 'Server', 1050, 400, 120, '#9b6bff', 'Server')
-  const nas = mk('storage', 'Storage / NAS', 1060, 560, 120, '#ffb020', 'NAS')
-  const pc = mk('desktop', 'PC', 850, 640, 110, '#4f8cff', 'PC')
-  const wifi = mk('wifi', 'Wi-Fi AP', 620, 590, 110, '#22c7a9', 'Wi-Fi AP')
-  const cam = mk('camera', 'Camera', 430, 540, 100, '#8d99ae', 'CCTV')
+  const sw = mk('switch', 'Switch', 830, 460, 120, '#5d6fe0', 'Switch')
+  const server = mk('server', 'Server', 1050, 400, 120, '#6673d9', 'Server')
+  const nas = mk('storage', 'Storage / NAS', 1060, 560, 120, '#8290f2', 'NAS')
+  const pc = mk('desktop', 'PC', 850, 640, 110, '#7180ee', 'PC')
+  const wifi = mk('wifi', 'Wi-Fi AP', 620, 590, 110, '#7689f5', 'Wi-Fi AP')
+  const cam = mk('camera', 'Camera', 430, 540, 100, '#7c88ab', 'CCTV')
   const link = (a: Item, b: Item): Connector => ({ id: uid(), from: a.id, to: b.id, color: '#8c9bff', width: 2.5, dashed: false })
   const list = [floor, cloud, router, sw, server, nas, pc, wifi, cam]
   list.forEach(snapItem)
@@ -187,21 +187,25 @@ function rotateCamera(step: 1 | -1) {
   }
   const el = worldEl.value
   if (!el) { applyFinals(); return }
-  // Animate the CAMERA, not the objects: the whole world layer (grid, floors,
-  // cables, sprites) is transformed by the orbit projection
-  // M(th) = D * Rot(th) * D^-1 with D = diag(2,1) — a plain rotation seen
-  // through the iso squash. At th = -/+90deg M equals the discrete iso
-  // rotation exactly, so swapping to the exact end positions is seamless.
+  // Animate the CAMERA as a flip, like Isoflow: the whole world layer
+  // (grid, floors, cables, sprites) turns on its vertical axis — rotateY to
+  // edge-on, swap to the exact rotated positions while invisible, then turn
+  // back. (The earlier affine orbit projection read as stretching/shearing.)
   camAnimating.value = true
   el.style.transformOrigin = `${CAM_CENTRE.x}px ${CAM_CENTRE.y}px`
-  const DURATION = 450, t0 = performance.now()
+  const DURATION = 480, t0 = performance.now()
+  let swapped = false
   const tick = (now: number) => {
     const raw = Math.min(1, (now - t0) / DURATION)
-    const t = raw < .5 ? 4 * raw ** 3 : 1 - ((-2 * raw + 2) ** 3) / 2
-    const th = step * -Math.PI / 2 * t, cos = Math.cos(th), sin = Math.sin(th)
-    el.style.transform = `matrix(${cos}, ${sin / 2}, ${-2 * sin}, ${cos}, 0, 0)`
+    if (raw < 0.5) {
+      const l = raw * 2, e = l * l
+      el.style.transform = `rotateY(${step * 90 * e}deg)`
+    } else {
+      if (!swapped) { applyFinals(); swapped = true }
+      const l = (raw - 0.5) * 2, e = 1 - (1 - l) * (1 - l)
+      el.style.transform = `rotateY(${step * 90 * (1 - e)}deg)`
+    }
     if (raw < 1) { requestAnimationFrame(tick); return }
-    applyFinals()
     el.style.transform = ''
     camAnimating.value = false
   }
@@ -252,6 +256,12 @@ const THEME_PRESETS = [
   { name: 'Light', bg: '#eef1f6', grid: '#5b6b8c', mono: false, ink: '#123a7a' }
 ]
 function applyTheme(p: typeof THEME_PRESETS[number]) { bgColor.value = p.bg; gridColor.value = p.grid; mono.value = p.mono; inkColor.value = p.ink }
+function applyMonotone() { for (const i of items.value) { const def = PALETTE.find(p => p.type === i.type); if (def && i.type !== 'image') i.color = def.color } }
+// Corner radius: one knob driving the shadcn --radius token (all UI chrome),
+// image/text rounding on canvas, and the rounded joins on sprite base plates.
+const cornerRadius = ref(8)
+function applyRadius() { document.documentElement.style.setProperty('--radius', cornerRadius.value + 'px') }
+watch(cornerRadius, applyRadius)
 function effColor(item: Item) { return mono.value ? inkColor.value : item.color }
 const labelColor = computed(() => {
   const n = bgColor.value.replace('#', ''); const num = parseInt(n, 16)
@@ -292,6 +302,7 @@ onMounted(() => {
     }
   } catch {}
   window.addEventListener('keydown', onKey)
+  applyRadius()
 })
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 watch([items, connectors, views, activeViewId], () => { try { persistView(); localStorage.setItem('isoform-scene-v3', JSON.stringify({ views: views.value, activeViewId: activeViewId.value })) } catch {} }, { deep: true })
@@ -458,7 +469,7 @@ const worldStyle = computed(() => {
             <div class="flex items-center gap-3 rounded-lg border bg-secondary/40 px-3 py-2">
               <div class="w-10 h-10 flex-none">
                 <div v-if="selected.type === 'text'" class="w-full h-full grid place-items-center font-extrabold text-lg" :style="{ color: selected.color }">T</div>
-                <IsoAsset v-else :type="selected.type" :color="effColor(selected)" :src="selected.src" :name="selected.name" />
+                <IsoAsset :radius="cornerRadius" v-else :type="selected.type" :color="effColor(selected)" :src="selected.src" :name="selected.name" />
               </div>
               <div class="min-w-0">
                 <div class="text-sm font-medium truncate">{{ selected.name }}</div>
@@ -549,7 +560,7 @@ const worldStyle = computed(() => {
             <div v-for="item in items" :key="item.id" class="flex items-center gap-2.5 rounded-lg px-2 py-1.5 cursor-pointer transition-colors" :class="item.id === selectedId ? 'bg-accent' : 'hover:bg-accent/60'" @click="selectedId = item.id; selectedConnId = null">
               <div class="w-[34px] h-[34px] flex-none">
                 <div v-if="item.type === 'text'" class="w-full h-full grid place-items-center font-extrabold" :style="{ color: item.color }">T</div>
-                <IsoAsset v-else :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" />
+                <IsoAsset :radius="cornerRadius" v-else :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" />
               </div>
               <div class="flex-1 min-w-0">
                 <div class="text-[13px] font-medium truncate leading-tight">{{ item.label || item.name }}</div>
@@ -564,7 +575,7 @@ const worldStyle = computed(() => {
           <div class="grid grid-cols-3 gap-1.5 mb-2">
             <div v-for="p in PALETTE_NETWORK" :key="p.type" draggable="true" @dragstart="onPaletteDrag($event, p.type)" @click="addAsset(p.type)"
               class="rounded-lg border bg-secondary/40 p-1.5 text-center cursor-grab hover:border-primary transition-colors" :title="`Drag or click to add ${p.name}`">
-              <div class="h-10"><IsoAsset :type="p.type" :color="p.color" /></div>
+              <div class="h-10"><IsoAsset :radius="cornerRadius" :type="p.type" :color="p.color" /></div>
               <div class="text-[10px] leading-tight mt-0.5 truncate">{{ p.name }}</div>
             </div>
           </div>
@@ -572,7 +583,7 @@ const worldStyle = computed(() => {
             <div v-for="p in PALETTE_SHAPES" :key="p.type" draggable="true" @dragstart="onPaletteDrag($event, p.type)" @click="addAsset(p.type)"
               class="rounded-lg border bg-secondary/40 p-1.5 text-center cursor-grab hover:border-primary transition-colors" :title="`Drag or click to add ${p.name}`">
               <div v-if="p.type === 'text'" class="h-10 grid place-items-center font-extrabold" :style="{ color: p.color }">T</div>
-              <div v-else class="h-10"><IsoAsset :type="p.type" :color="p.color" /></div>
+              <div v-else class="h-10"><IsoAsset :radius="cornerRadius" :type="p.type" :color="p.color" /></div>
               <div class="text-[10px] leading-tight mt-0.5 truncate">{{ p.name }}</div>
             </div>
           </div>
@@ -585,6 +596,11 @@ const worldStyle = computed(() => {
           <Label>Scene</Label>
           <div class="grid grid-cols-4 gap-1.5 mb-3">
             <Button v-for="p in THEME_PRESETS" :key="p.name" size="sm" class="px-1 text-[11px]" :variant="bgColor === p.bg && mono === p.mono ? 'default' : 'outline'" @click="applyTheme(p)">{{ p.name }}</Button>
+          </div>
+          <Button size="sm" variant="outline" class="w-full mb-3.5" @click="applyMonotone">Apply monotone colors to items</Button>
+          <div class="mb-3.5">
+            <Label>Corner radius — {{ cornerRadius }}px</Label>
+            <Slider :model-value="[cornerRadius]" :min="0" :max="20" :step="1" @update:model-value="(v: any) => { if (v?.length) cornerRadius = v[0] }" />
           </div>
           <div class="grid grid-cols-2 gap-2.5 mb-3">
             <div><Label>Background</Label><div class="flex gap-1.5"><input v-model="bgColor" type="color" class="h-9 w-10 flex-none rounded-md border border-input bg-transparent px-0.5 cursor-pointer"><Input v-model="bgColor" class="flex-1 font-mono text-[11px] px-2 min-w-0" /></div></div>
@@ -639,7 +655,7 @@ const worldStyle = computed(() => {
       <div v-if="dropActive" class="fixed z-30 grid place-items-center rounded-2xl border-2 border-dashed pointer-events-none font-bold" style="inset:16px 16px 16px 316px;border-color:var(--brand);background:rgba(108,124,255,.08)">Drop to add asset</div>
 
       <div ref="stageEl" :class="{ paused: !playing }" @click.self="clearSelection()" @dragover.prevent="dropActive = true" @dragleave="dropActive = false" @drop.prevent="onDrop"
-        :style="{ backgroundColor: bgColor, width: '1600px', height: '1000px', position: 'relative', transform: `scale(${zoom})`, transformOrigin: 'top left' }">
+        :style="{ backgroundColor: bgColor, width: '1600px', height: '1000px', position: 'relative', transform: `scale(${zoom})`, transformOrigin: 'top left', perspective: '1500px' }">
         <div v-if="!items.length" style="position:absolute;inset:0;display:grid;place-items:center;color:var(--muted2);text-align:center;pointer-events:none">
           <div><div style="font-size:20px;color:var(--text);font-weight:700;margin-bottom:6px">Empty view</div>Add components from the left panel, or drop an image file here.</div>
         </div>
@@ -663,11 +679,11 @@ const worldStyle = computed(() => {
           <div v-if="c.label && connBend(c)" :style="{ position: 'absolute', left: connBend(c)!.x + 'px', top: connBend(c)!.y + 'px', transform: 'translate(-50%,-50%)', background: '#fff', color: '#1c2333', border: '1px solid #d7dde8', borderRadius: '999px', padding: '1px 8px', fontSize: '10.5px', fontWeight: 600, whiteSpace: 'nowrap', pointerEvents: 'none', zIndex: 3, boxShadow: '0 1px 4px rgba(20,26,43,.18)' }">{{ c.label }}</div>
         </template>
         <div v-for="item in items" :key="item.id" data-item :data-item-id="item.id"
-          :style="{ position: 'absolute', left: item.x + 'px', top: item.y + 'px', width: item.size + 'px', height: item.size + 'px', opacity: item.opacity, zIndex: (item.type === 'floor' || item.type === 'zone') ? 0 : 2, cursor: mode === 'connect' ? 'crosshair' : 'grab', outline: (item.type === 'image' || item.type === 'text') ? (item.id === connectSource ? '3px solid var(--accent2)' : item.id === selectedId ? '2px dashed var(--brand)' : 'none') : 'none', outlineOffset: '4px', borderRadius: '6px', touchAction: 'none' }"
+          :style="{ position: 'absolute', left: item.x + 'px', top: item.y + 'px', width: item.size + 'px', height: item.size + 'px', opacity: item.opacity, zIndex: (item.type === 'floor' || item.type === 'zone') ? 0 : 2, cursor: mode === 'connect' ? 'crosshair' : 'grab', outline: (item.type === 'image' || item.type === 'text') ? (item.id === connectSource ? '3px solid var(--accent2)' : item.id === selectedId ? '2px dashed var(--brand)' : 'none') : 'none', outlineOffset: '4px', borderRadius: cornerRadius + 'px', touchAction: 'none' }"
           @pointerdown="onItemDown($event, item)" @pointermove="onItemMove($event, item)" @pointerup="onItemUp">
-          <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', transform: `scaleX(${item.mirrored ? -1 : 1})`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none', filter: mono && item.type === 'image' ? 'grayscale(1) brightness(1.25)' : 'none' }">
+          <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', borderRadius: cornerRadius + 'px', overflow: item.type === 'image' ? 'hidden' : 'visible', transform: `scaleX(${item.mirrored ? -1 : 1})`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none', filter: mono && item.type === 'image' ? 'grayscale(1) brightness(1.25)' : 'none' }">
             <div v-if="item.type === 'text'" :style="{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', textAlign: 'center', fontWeight: 700, lineHeight: 1.25, color: effColor(item), fontSize: Math.max(12, item.size / 7) + 'px', padding: '8px' }">{{ item.label || 'Text' }}</div>
-            <IsoAsset v-else :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" />
+            <IsoAsset :radius="cornerRadius" v-else :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" />
           </div>
           <svg v-if="(item.id === selectedId || item.id === connectSource) && item.type !== 'image' && item.type !== 'text'" viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible">
             <polygon points="50,48.5 103,75 50,101.5 -3,75" fill="none" :stroke="item.id === connectSource ? 'var(--accent2)' : 'var(--brand)'" :stroke-width="item.id === connectSource ? 2.5 : 2" :stroke-dasharray="item.id === connectSource ? 'none' : '6 4'" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
