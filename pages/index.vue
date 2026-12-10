@@ -622,7 +622,7 @@ const gridStyle = computed(() => {
           <polygon points="800,290 1280,530 800,770 320,530" :fill="hexA(floorColor, .55)" :stroke="hexA(gridColor, .5)" stroke-width="2" />
           <polygon points="320,530 800,770 1280,530 1280,548 800,788 320,548" :fill="hexA(floorColor, .85)" />
         </svg>
-        <svg width="1600" height="1000" style="position:absolute;inset:0" :style="{ pointerEvents: 'none' }">
+        <svg width="1600" height="1000" style="position:absolute;inset:0;z-index:1" :style="{ pointerEvents: 'none' }">
           <g v-for="c in connectors" :key="c.id">
             <path :d="connPath(c)" fill="none" stroke="transparent" stroke-width="14" style="pointer-events:stroke;cursor:pointer" @click.stop="selectedConnId = c.id; selectedId = null; ctx = null" @contextmenu="onConnContext($event, c)" />
             <path :d="connPath(c)" fill="none" :stroke="c.id === selectedConnId ? '#ffb020' : c.color" :stroke-width="c.id === selectedConnId ? c.width + 1.5 : c.width" :stroke-dasharray="c.dashed ? '8 6' : 'none'" stroke-linejoin="round" stroke-linecap="round" style="pointer-events:none" />
@@ -637,7 +637,7 @@ const gridStyle = computed(() => {
           <div v-if="c.label && connBend(c)" :style="{ position: 'absolute', left: connBend(c)!.x + 'px', top: connBend(c)!.y + 'px', transform: 'translate(-50%,-50%)', background: '#fff', color: '#1c2333', border: '1px solid #d7dde8', borderRadius: '999px', padding: '1px 8px', fontSize: '10.5px', fontWeight: 600, whiteSpace: 'nowrap', pointerEvents: 'none', zIndex: 3, boxShadow: '0 1px 4px rgba(20,26,43,.18)' }">{{ c.label }}</div>
         </template>
         <div v-for="item in items" :key="item.id" data-item
-          :style="{ position: 'absolute', left: item.x + 'px', top: item.y + 'px', width: item.size + 'px', height: item.size + 'px', opacity: item.opacity, cursor: mode === 'connect' ? 'crosshair' : 'grab', outline: (item.type === 'image' || item.type === 'text') ? (item.id === connectSource ? '3px solid var(--accent2)' : item.id === selectedId ? '2px dashed var(--brand)' : 'none') : 'none', outlineOffset: '4px', borderRadius: '6px', touchAction: 'none' }"
+          :style="{ position: 'absolute', left: item.x + 'px', top: item.y + 'px', width: item.size + 'px', height: item.size + 'px', opacity: item.opacity, zIndex: (item.type === 'floor' || item.type === 'zone') ? 0 : 2, cursor: mode === 'connect' ? 'crosshair' : 'grab', outline: (item.type === 'image' || item.type === 'text') ? (item.id === connectSource ? '3px solid var(--accent2)' : item.id === selectedId ? '2px dashed var(--brand)' : 'none') : 'none', outlineOffset: '4px', borderRadius: '6px', touchAction: 'none' }"
           @pointerdown="onItemDown($event, item)" @pointermove="onItemMove($event, item)" @pointerup="onItemUp" @contextmenu="onItemContext($event, item)">
           <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', transform: `scaleX(${item.mirrored ? -1 : 1})`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none', filter: mono && item.type === 'image' ? 'grayscale(1) brightness(1.25)' : 'none' }">
             <div v-if="item.type === 'text'" :style="{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', textAlign: 'center', fontWeight: 700, lineHeight: 1.25, color: effColor(item), fontSize: Math.max(12, item.size / 7) + 'px', padding: '8px' }">{{ item.label || 'Text' }}</div>
