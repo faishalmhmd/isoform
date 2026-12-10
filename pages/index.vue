@@ -2,6 +2,7 @@
 import { toPng } from 'html-to-image'
 import { MousePointer2, Link2, Type, RotateCcw, RotateCw, ImageDown, Play, Pause, LayoutGrid, Maximize, Plus, Minus, Trash2, ArrowLeft, Pencil, X } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
+import { Select } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
@@ -149,9 +150,9 @@ function connPath(c: Connector) {
 const ctx = ref<{ kind: 'item' | 'conn', id: string, x: number, y: number } | null>(null)
 const ctxItem = computed(() => ctx.value?.kind === 'item' ? items.value.find(i => i.id === ctx.value!.id) || null : null)
 const ctxConn = computed(() => ctx.value?.kind === 'conn' ? connectors.value.find(c => c.id === ctx.value!.id) || null : null)
-function onItemContext(e: MouseEvent, item: Item) { e.preventDefault(); selectedId.value = item.id; selectedConnId.value = null; ctx.value = { kind: 'item', id: item.id, x: e.clientX, y: e.clientY } }
+function clearSelection() { selectedId.value = null; selectedConnId.value = null; connectSource.value = null; ctx.value = null }
 const ctxStyle = computed(() => ctx.value ? { left: Math.max(4, Math.min(ctx.value.x, window.innerWidth - 284)) + 'px', top: Math.max(4, Math.min(ctx.value.y, window.innerHeight - 580)) + 'px' } : {})
-function onConnContext(e: MouseEvent, c: Connector) { e.preventDefault(); selectedConnId.value = c.id; selectedId.value = null; ctx.value = { kind: 'conn', id: c.id, x: e.clientX, y: e.clientY } }
+
 function connEnds(c: Connector) {
   const a = items.value.find(i => i.id === c.from), b = items.value.find(i => i.id === c.to)
   return a && b ? { p: anchorOf(a), q: anchorOf(b) } : null
@@ -196,25 +197,37 @@ function rotateCamera(step: 1 | -1) {
   }
   requestAnimationFrame(tick)
 }
-// Right-drag on empty canvas pans the camera (scrolls the stage). It only
-// starts when the press lands on the stage/background, so a right-click on an
-// item still opens its adjust menu; the browser menu is suppressed on stage.
-let pan: { startX: number, startY: number, sl: number, st: number } | null = null
+// One right-button gesture for the whole stage, decided on release:
+// - press + move (>6px) = pan the camera, even when the press starts on an
+//   item (the old wiring opened the item menu on press, so pan never started)
+// - press + release without moving on an item/connector = its adjust menu
+// - press + release on empty canvas = clear the selection state
+// The browser context menu is suppressed on the stage throughout.
+let rGesture: { startX: number, startY: number, sl: number, st: number, pending: { kind: 'item' | 'conn', id: string } | null, panned: boolean } | null = null
 const panning = ref(false)
-function onPanDown(e: PointerEvent) {
+function onStagePointerDown(e: PointerEvent) {
   if (e.button !== 2) return
   const t = e.target as HTMLElement
-  if (t.closest('[data-item]') || t.closest('button') || t.closest('input') || t.closest('select')) return
-  pan = { startX: e.clientX, startY: e.clientY, sl: stageWrap.value?.scrollLeft || 0, st: stageWrap.value?.scrollTop || 0 }
-  panning.value = true
+  if (t.closest('button') || t.closest('input') || t.closest('select') || t.closest('textarea')) return
+  const itemEl = t.closest('[data-item-id]') as HTMLElement | null
+  const connEl = t.closest('[data-conn-id]') as unknown as SVGElement | null
+  rGesture = { startX: e.clientX, startY: e.clientY, sl: stageWrap.value?.scrollLeft || 0, st: stageWrap.value?.scrollTop || 0, pending: itemEl?.dataset.itemId ? { kind: 'item', id: itemEl.dataset.itemId } : connEl?.dataset.connId ? { kind: 'conn', id: connEl.dataset.connId } : null, panned: false }
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
 }
-function onPanMove(e: PointerEvent) {
-  if (!pan || !stageWrap.value) return
-  stageWrap.value.scrollLeft = pan.sl - (e.clientX - pan.startX)
-  stageWrap.value.scrollTop = pan.st - (e.clientY - pan.startY)
+function onStagePointerMove(e: PointerEvent) {
+  if (!rGesture || !stageWrap.value) return
+  const dx = e.clientX - rGesture.startX, dy = e.clientY - rGesture.startY
+  if (!rGesture.panned && Math.hypot(dx, dy) > 6) { rGesture.panned = true; panning.value = true; ctx.value = null }
+  if (rGesture.panned) { stageWrap.value.scrollLeft = rGesture.sl - dx; stageWrap.value.scrollTop = rGesture.st - dy }
 }
-function onPanUp() { pan = null; panning.value = false }
+function onStagePointerUp(e: PointerEvent) {
+  if (e.button !== 2 || !rGesture) return
+  const g = rGesture; rGesture = null; panning.value = false
+  if (g.panned) return
+  if (g.pending?.kind === 'item') { selectedId.value = g.pending.id; selectedConnId.value = null; ctx.value = { kind: 'item', id: g.pending.id, x: e.clientX, y: e.clientY } }
+  else if (g.pending?.kind === 'conn') { selectedConnId.value = g.pending.id; selectedId.value = null; ctx.value = { kind: 'conn', id: g.pending.id, x: e.clientX, y: e.clientY } }
+  else clearSelection()
+}
 function onStageCtx(e: MouseEvent) { e.preventDefault() }
 const bgColor = ref('#eceff4')
 const gridColor = ref('#aebdd6')
@@ -466,7 +479,10 @@ const gridStyle = computed(() => {
           <Label>Adjust</Label>
           <div v-if="selected.type !== 'image'" class="mb-3.5">
             <Label>Color</Label>
-            <input v-model="selected.color" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer">
+            <div class="flex gap-2">
+              <input v-model="selected.color" type="color" class="h-9 w-11 flex-none rounded-md border border-input bg-transparent px-1 cursor-pointer">
+              <Input v-model="selected.color" class="flex-1 font-mono text-xs" />
+            </div>
           </div>
           <div class="mb-3.5">
             <Label>Size — {{ selected.size }}px</Label>
@@ -482,9 +498,7 @@ const gridStyle = computed(() => {
           </div>
           <div class="mb-3.5">
             <Label>Animation</Label>
-            <select v-model="selected.anim" class="flex h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
-              <option v-for="a in ANIMS" :key="a" :value="a">{{ a }}</option>
-            </select>
+            <Select :model-value="selected.anim" :options="ANIMS" @update:model-value="(v: string) => selected!.anim = v as Anim" />
           </div>
           <div v-if="selected.anim !== 'none'" class="mb-3.5">
             <Label>Duration — {{ selected.duration }}s</Label>
@@ -561,19 +575,19 @@ const gridStyle = computed(() => {
             <Button v-for="p in THEME_PRESETS" :key="p.name" size="sm" class="px-1 text-[11px]" :variant="bgColor === p.bg && mono === p.mono ? 'default' : 'outline'" @click="applyTheme(p)">{{ p.name }}</Button>
           </div>
           <div class="grid grid-cols-2 gap-2.5 mb-3">
-            <div><Label>Background</Label><input v-model="bgColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
-            <div><Label>Grid</Label><input v-model="gridColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
+            <div><Label>Background</Label><div class="flex gap-1.5"><input v-model="bgColor" type="color" class="h-9 w-10 flex-none rounded-md border border-input bg-transparent px-0.5 cursor-pointer"><Input v-model="bgColor" class="flex-1 font-mono text-[11px] px-2 min-w-0" /></div></div>
+            <div><Label>Grid</Label><div class="flex gap-1.5"><input v-model="gridColor" type="color" class="h-9 w-10 flex-none rounded-md border border-input bg-transparent px-0.5 cursor-pointer"><Input v-model="gridColor" class="flex-1 font-mono text-[11px] px-2 min-w-0" /></div></div>
           </div>
           <div class="flex items-center justify-between mb-3">
             <span class="text-sm">Blueprint ink</span>
             <Switch :model-value="mono" @update:model-value="(v: boolean) => mono = v" />
           </div>
-          <div v-if="mono" class="mb-3"><Label>Ink color (all assets)</Label><input v-model="inkColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
+          <div v-if="mono" class="mb-3"><Label>Ink color (all assets)</Label><div class="flex gap-2"><input v-model="inkColor" type="color" class="h-9 w-11 flex-none rounded-md border border-input bg-transparent px-1 cursor-pointer"><Input v-model="inkColor" class="flex-1 font-mono text-xs" /></div></div>
           <div class="flex items-center justify-between mb-3">
             <span class="text-sm">Scene floor</span>
             <Switch :model-value="sceneFloor" @update:model-value="(v: boolean) => sceneFloor = v" />
           </div>
-          <div v-if="sceneFloor" class="mb-3"><Label>Floor color</Label><input v-model="floorColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
+          <div v-if="sceneFloor" class="mb-3"><Label>Floor color</Label><div class="flex gap-2"><input v-model="floorColor" type="color" class="h-9 w-11 flex-none rounded-md border border-input bg-transparent px-1 cursor-pointer"><Input v-model="floorColor" class="flex-1 font-mono text-xs" /></div></div>
 
           <Separator class="my-4" />
           <Label>Project</Label>
@@ -589,7 +603,7 @@ const gridStyle = computed(() => {
       </div>
     </aside>
 
-    <main ref="stageWrap" class="flex-1 overflow-auto relative bg-[#0b0d12] min-w-0" :class="panning ? 'cursor-grabbing select-none' : ''" @click.self="selectedId = null; selectedConnId = null; connectSource = null; ctx = null" @pointerdown="onPanDown" @pointermove="onPanMove" @pointerup="onPanUp" @contextmenu="onStageCtx">
+    <main ref="stageWrap" class="flex-1 overflow-auto relative bg-[#2e3036] min-w-0" :class="panning ? 'cursor-grabbing select-none' : ''" @click.self="clearSelection()" @pointerdown="onStagePointerDown" @pointermove="onStagePointerMove" @pointerup="onStagePointerUp" @contextmenu="onStageCtx">
       <!-- floating toolbar, like Isoflow -->
       <div class="sticky top-3 z-40 flex justify-center pointer-events-none">
         <div class="pointer-events-auto flex items-center gap-1 rounded-full border bg-popover/95 backdrop-blur px-2 py-1.5 shadow-2xl">
@@ -612,19 +626,19 @@ const gridStyle = computed(() => {
 
       <div v-if="dropActive" class="fixed z-30 grid place-items-center rounded-2xl border-2 border-dashed pointer-events-none font-bold" style="inset:16px 16px 16px 316px;border-color:var(--brand);background:rgba(108,124,255,.08)">Drop to add asset</div>
 
-      <div ref="stageEl" :class="{ paused: !playing }" @dragover.prevent="dropActive = true" @dragleave="dropActive = false" @drop.prevent="onDrop"
+      <div ref="stageEl" :class="{ paused: !playing }" @click.self="clearSelection()" @dragover.prevent="dropActive = true" @dragleave="dropActive = false" @drop.prevent="onDrop"
         :style="{ ...gridStyle, width: '1600px', height: '1000px', position: 'relative', transform: `scale(${zoom})`, transformOrigin: 'top left' }">
         <div v-if="!items.length" style="position:absolute;inset:0;display:grid;place-items:center;color:var(--muted2);text-align:center;pointer-events:none">
           <div><div style="font-size:20px;color:var(--text);font-weight:700;margin-bottom:6px">Empty view</div>Add components from the left panel, or drop an image file here.</div>
         </div>
-        <div :style="{ position: 'absolute', inset: '0' }">
+        <div :style="{ position: 'absolute', inset: '0' }" @click.self="clearSelection()">
         <svg v-if="sceneFloor" width="1600" height="1000" style="position:absolute;inset:0;pointer-events:none">
           <polygon points="800,290 1280,530 800,770 320,530" :fill="hexA(floorColor, .55)" :stroke="hexA(gridColor, .5)" stroke-width="2" />
           <polygon points="320,530 800,770 1280,530 1280,548 800,788 320,548" :fill="hexA(floorColor, .85)" />
         </svg>
         <svg width="1600" height="1000" style="position:absolute;inset:0;z-index:1" :style="{ pointerEvents: 'none' }">
           <g v-for="c in connectors" :key="c.id">
-            <path :d="connPath(c)" fill="none" stroke="transparent" stroke-width="14" style="pointer-events:stroke;cursor:pointer" @click.stop="selectedConnId = c.id; selectedId = null; ctx = null" @contextmenu="onConnContext($event, c)" />
+            <path :d="connPath(c)" :data-conn-id="c.id" fill="none" stroke="transparent" stroke-width="14" style="pointer-events:stroke;cursor:pointer" @click.stop="selectedConnId = c.id; selectedId = null; ctx = null" />
             <path :d="connPath(c)" fill="none" :stroke="c.id === selectedConnId ? '#ffb020' : c.color" :stroke-width="c.id === selectedConnId ? c.width + 1.5 : c.width" :stroke-dasharray="c.dashed ? '8 6' : 'none'" stroke-linejoin="round" stroke-linecap="round" style="pointer-events:none" />
             <path v-if="c.flow !== false" :d="connPath(c)" fill="none" stroke="#ffffff" :stroke-width="Math.max(2, c.width)" stroke-linecap="round" stroke-dasharray="0.1 11.9" class="flow-line" opacity="0.9" style="pointer-events:none" />
             <template v-if="connEnds(c)">
@@ -636,9 +650,9 @@ const gridStyle = computed(() => {
         <template v-for="c in connectors" :key="'lbl-' + c.id">
           <div v-if="c.label && connBend(c)" :style="{ position: 'absolute', left: connBend(c)!.x + 'px', top: connBend(c)!.y + 'px', transform: 'translate(-50%,-50%)', background: '#fff', color: '#1c2333', border: '1px solid #d7dde8', borderRadius: '999px', padding: '1px 8px', fontSize: '10.5px', fontWeight: 600, whiteSpace: 'nowrap', pointerEvents: 'none', zIndex: 3, boxShadow: '0 1px 4px rgba(20,26,43,.18)' }">{{ c.label }}</div>
         </template>
-        <div v-for="item in items" :key="item.id" data-item
+        <div v-for="item in items" :key="item.id" data-item :data-item-id="item.id"
           :style="{ position: 'absolute', left: item.x + 'px', top: item.y + 'px', width: item.size + 'px', height: item.size + 'px', opacity: item.opacity, zIndex: (item.type === 'floor' || item.type === 'zone') ? 0 : 2, cursor: mode === 'connect' ? 'crosshair' : 'grab', outline: (item.type === 'image' || item.type === 'text') ? (item.id === connectSource ? '3px solid var(--accent2)' : item.id === selectedId ? '2px dashed var(--brand)' : 'none') : 'none', outlineOffset: '4px', borderRadius: '6px', touchAction: 'none' }"
-          @pointerdown="onItemDown($event, item)" @pointermove="onItemMove($event, item)" @pointerup="onItemUp" @contextmenu="onItemContext($event, item)">
+          @pointerdown="onItemDown($event, item)" @pointermove="onItemMove($event, item)" @pointerup="onItemUp">
           <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', transform: `scaleX(${item.mirrored ? -1 : 1})`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none', filter: mono && item.type === 'image' ? 'grayscale(1) brightness(1.25)' : 'none' }">
             <div v-if="item.type === 'text'" :style="{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', textAlign: 'center', fontWeight: 700, lineHeight: 1.25, color: effColor(item), fontSize: Math.max(12, item.size / 7) + 'px', padding: '8px' }">{{ item.label || 'Text' }}</div>
             <IsoAsset v-else :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" />
@@ -684,7 +698,10 @@ const gridStyle = computed(() => {
         </div>
         <div v-if="ctxItem.type !== 'image'" class="mb-3">
           <Label>Color</Label>
-          <input v-model="ctxItem.color" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer">
+          <div class="flex gap-2">
+            <input v-model="ctxItem.color" type="color" class="h-9 w-11 flex-none rounded-md border border-input bg-transparent px-1 cursor-pointer">
+            <Input v-model="ctxItem.color" class="flex-1 font-mono text-xs" />
+          </div>
         </div>
         <div class="mb-3">
           <Label>Size — {{ ctxItem.size }}px</Label>
@@ -717,7 +734,10 @@ const gridStyle = computed(() => {
         </div>
         <div class="mb-3">
           <Label>Color</Label>
-          <input v-model="ctxConn.color" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer">
+          <div class="flex gap-2">
+            <input v-model="ctxConn.color" type="color" class="h-9 w-11 flex-none rounded-md border border-input bg-transparent px-1 cursor-pointer">
+            <Input v-model="ctxConn.color" class="flex-1 font-mono text-xs" />
+          </div>
         </div>
         <div class="mb-3">
           <Label>Width — {{ ctxConn.width }}px</Label>
