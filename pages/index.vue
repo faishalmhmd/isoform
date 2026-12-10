@@ -109,6 +109,9 @@ function connEnds(c: Connector) {
   const a = items.value.find(i => i.id === c.from), b = items.value.find(i => i.id === c.to)
   return a && b ? { p: anchorOf(a), q: anchorOf(b) } : null
 }
+const camAnimating = ref(false)
+const worldEl = ref<HTMLElement | null>(null)
+const gridEl = ref<HTMLElement | null>(null)
 // Camera rotation: the camera ANGLE itself is animated. theta sweeps
 // continuously from 0 to -/+90 degrees and every frame each item's anchor is
 // placed by the true orbit projection M(t) = D * Rot(t) * D^-1 (D = diag(2,1)).
