@@ -35,6 +35,12 @@ const PALETTE_NETWORK = [
 ]
 const PALETTE_SCENE = [
   { type: 'warehouse', name: 'Warehouse', color: '#6673d9' },
+  { type: 'hall', name: 'Hall', color: '#5d6fe0' },
+  { type: 'shed', name: 'Workshop', color: '#7683e8' },
+  { type: 'bungalow', name: 'Bungalow', color: '#7a86e0' },
+  { type: 'cottage', name: 'Cottage', color: '#8290f2' },
+  { type: 'townhouse', name: 'Townhouse', color: '#6673d9' },
+  { type: 'garagehouse', name: 'Garage House', color: '#7180ee' },
   { type: 'person', name: 'Person', color: '#5a68d2' },
   { type: 'forklift', name: 'Forklift', color: '#7683e8' },
   { type: 'truck', name: 'Truck', color: '#7180ee' },
@@ -275,7 +281,7 @@ function onKey(e: KeyboardEvent) {
 
 function addAsset(type: string, x = 720, y = 420, src?: string, name?: string) {
   const def = PALETTE.find(p => p.type === type)
-  const size = type === 'image' ? 160 : type === 'zone' ? 360 : type === 'warehouse' ? 240 : (type === 'container' || type === 'truck') ? 180 : 120
+  const size = type === 'image' ? 160 : type === 'zone' ? 360 : (type === 'warehouse' || type === 'hall' || type === 'shed') ? 240 : (type === 'container' || type === 'truck' || type === 'bungalow' || type === 'cottage' || type === 'townhouse' || type === 'garagehouse') ? 180 : 120
   const p = snapFor(x, y, size)
   const item: Item = { id: uid(), type, name: name || def?.name || 'Image', x: p.x, y: p.y, size, rotation: 0, opacity: 1, color: def?.color || '#6c7cff', anim: 'none', duration: 2.4, src, notes: '', fields: [], label: type === 'text' ? 'Text' : type === 'zone' ? 'Zone' : ((NETWORK_TYPES.has(type) || SCENE_TYPES.has(type)) ? (def?.name || '') : '') }
   if (type === 'floor' || type === 'zone') items.value.unshift(item); else items.value.push(item)
