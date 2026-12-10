@@ -54,6 +54,9 @@ const dark = computed(() => shade(props.color, -78))
       <ellipse cx="44" cy="44" rx="18" ry="12" :fill="top" opacity="0.75" transform="rotate(-25 44 44)" />
       <ellipse cx="60" cy="108" rx="34" ry="8" fill="#000" opacity="0.18" />
     </template>
+    <template v-else-if="type === 'zone'">
+      <polygon points="60,60 120,90 60,120 0,90" :fill="left" fill-opacity="0.32" :stroke="left" stroke-opacity="0.65" stroke-width="1.5" stroke-dasharray="5 3" />
+    </template>
     <template v-else-if="type === 'cloud'">
       <polygon points="60,60 120,90 60,120 0,90" :fill="right" opacity="0.45" />
       <ellipse cx="42" cy="60" rx="20" ry="14" :fill="top" /><ellipse cx="63" cy="47" rx="25" ry="20" :fill="top" /><ellipse cx="83" cy="60" rx="18" ry="12" :fill="top" /><rect x="42" y="54" width="41" height="13" :fill="top" />

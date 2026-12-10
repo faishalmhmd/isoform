@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { toPng } from 'html-to-image'
+import { MousePointer2, Link2, Type, RotateCcw, RotateCw, ImageDown, Play, Pause, LayoutGrid, Maximize, Plus, Minus, Trash2, ArrowLeft, Pencil, X } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -8,8 +9,9 @@ import { Switch } from '@/components/ui/switch'
 import { Separator } from '@/components/ui/separator'
 
 type Anim = 'none' | 'spin' | 'pulse' | 'slide'
-interface Item { id: string, type: string, name: string, x: number, y: number, size: number, rotation: number, opacity: number, color: string, anim: Anim, duration: number, src?: string, mirrored?: boolean, label?: string }
-interface Connector { id: string, from: string, to: string, color: string, width: number, dashed: boolean }
+interface Item { id: string, type: string, name: string, x: number, y: number, size: number, rotation: number, opacity: number, color: string, anim: Anim, duration: number, src?: string, mirrored?: boolean, label?: string, notes?: string, fields?: { k: string, v: string }[] }
+interface Connector { id: string, from: string, to: string, color: string, width: number, dashed: boolean, label?: string }
+interface View { id: string, name: string, items: Item[], connectors: Connector[] }
 
 const PALETTE_NETWORK = [
   { type: 'cloud', name: 'Internet', color: '#37b6ff' },
@@ -35,6 +37,7 @@ const PALETTE_SHAPES = [
   { type: 'cylinder', name: 'Cylinder', color: '#9b6bff' },
   { type: 'cone', name: 'Cone', color: '#ff8a3d' },
   { type: 'stairs', name: 'Stairs', color: '#7ac74f' },
+  { type: 'zone', name: 'Zone', color: '#6c7cff' },
   { type: 'text', name: 'Text Box', color: '#eef0f7' }
 ]
 const PALETTE = [...PALETTE_NETWORK, ...PALETTE_SHAPES]
@@ -90,8 +93,26 @@ function sample(): { items: Item[], connectors: Connector[] } {
 }
 
 const initial = sample()
+const views = ref<View[]>([{ id: uid(), name: 'Network Overview', items: initial.items, connectors: initial.connectors }])
+const activeViewId = ref(views.value[0].id)
+const activeView = computed(() => views.value.find(v => v.id === activeViewId.value) || views.value[0])
 const items = ref<Item[]>(initial.items)
 const connectors = ref<Connector[]>(initial.connectors)
+function persistView() { const v = activeView.value; if (v) { v.items = items.value; v.connectors = connectors.value } }
+function loadView(v: View) { items.value = v.items; connectors.value = v.connectors; selectedId.value = null; selectedConnId.value = null; connectSource.value = null; ctx.value = null }
+function switchView(id: string) { if (id === activeViewId.value) return; persistView(); activeViewId.value = id; loadView(activeView.value) }
+function createView() {
+  const name = window.prompt('Name for the new view', `View ${views.value.length + 1}`); if (name === null) return
+  persistView()
+  const v: View = { id: uid(), name: name || `View ${views.value.length + 1}`, items: [], connectors: [] }
+  views.value.push(v); activeViewId.value = v.id; loadView(v)
+}
+function deleteView(id: string) {
+  if (views.value.length <= 1 || !window.confirm('Delete this view and its whole diagram?')) return
+  views.value = views.value.filter(v => v.id !== id)
+  if (activeViewId.value === id) { activeViewId.value = views.value[0].id; loadView(views.value[0]) }
+}
+function connCount(id: string) { return connectors.value.filter(c => c.from === id || c.to === id).length }
 const selectedId = ref<string | null>(null)
 const selected = computed(() => items.value.find(i => i.id === selectedId.value) || null)
 const selectedConnId = ref<string | null>(null)
@@ -99,13 +120,18 @@ const selectedConn = computed(() => connectors.value.find(c => c.id === selected
 const mode = ref<'move' | 'connect'>('move')
 const connectSource = ref<string | null>(null)
 function anchorOf(item: Item) { return { x: item.x + item.size / 2, y: item.y + item.size * 0.75 } }
+function connBend(c: Connector) {
+  const a = items.value.find(i => i.id === c.from), b = items.value.find(i => i.id === c.to)
+  if (!a || !b) return null
+  const p = anchorOf(a), q = anchorOf(b)
+  const dx = q.x - p.x, dy = q.y - p.y
+  return { x: p.x + (dx / 60 + dy / 30) / 2 * 60, y: p.y + (dx / 60 + dy / 30) / 2 * 30 }
+}
 function connPath(c: Connector) {
   const a = items.value.find(i => i.id === c.from), b = items.value.find(i => i.id === c.to)
   if (!a || !b) return ''
-  const p = anchorOf(a), q = anchorOf(b)
-  const dx = q.x - p.x, dy = q.y - p.y
-  const bendX = p.x + (dx / 60 + dy / 30) / 2 * 60, bendY = p.y + (dx / 60 + dy / 30) / 2 * 30
-  return `M ${p.x} ${p.y} L ${bendX} ${bendY} L ${q.x} ${q.y}`
+  const p = anchorOf(a), q = anchorOf(b), bend = connBend(c)!
+  return `M ${p.x} ${p.y} L ${bend.x} ${bend.y} L ${q.x} ${q.y}`
 }
 // right-click adjust menu (item or connector) — replaces the sidebar inspector
 const ctx = ref<{ kind: 'item' | 'conn', id: string, x: number, y: number } | null>(null)
@@ -144,13 +170,14 @@ function rotateCamera(step: 1 | -1) {
   }
   items.value.sort((a, b) => (a.y + a.size / 2) - (b.y + b.size / 2))
 }
-const bgColor = ref('#12151d')
-const gridColor = ref('#8c9bff')
+const bgColor = ref('#eceff4')
+const gridColor = ref('#aebdd6')
 const sceneFloor = ref(false)
 const floorColor = ref('#263069')
 const mono = ref(false)
 const inkColor = ref('#eaf6ff')
 const THEME_PRESETS = [
+  { name: 'Isoflow', bg: '#eceff4', grid: '#aebdd6', mono: false, ink: '#123a7a' },
   { name: 'Dark', bg: '#12151d', grid: '#8c9bff', mono: false, ink: '#eaf6ff' },
   { name: 'Blueprint', bg: '#0a3a8a', grid: '#ffffff', mono: true, ink: '#eaf6ff' },
   { name: 'Light', bg: '#eef1f6', grid: '#5b6b8c', mono: false, ink: '#123a7a' }
@@ -174,22 +201,31 @@ const importInput = ref<HTMLInputElement | null>(null)
 
 onMounted(() => {
   try {
-    const raw2 = localStorage.getItem('isoform-scene-v2')
-    if (raw2) {
-      const parsed = JSON.parse(raw2)
-      if (parsed && Array.isArray(parsed.items) && parsed.items.length) {
-        items.value = parsed.items.map((i: any) => { const it = { ...i, anim: ['bounce', 'float', 'sway'].includes(i.anim) ? 'none' : i.anim }; snapItem(it); return it })
-        connectors.value = Array.isArray(parsed.connectors) ? parsed.connectors : []
+    const fix = (arr: any[]) => arr.map((i: any) => { const it = { ...i, anim: ['bounce', 'float', 'sway'].includes(i.anim) ? 'none' : i.anim }; snapItem(it); return it })
+    const raw3 = localStorage.getItem('isoform-scene-v3')
+    if (raw3) {
+      const parsed = JSON.parse(raw3)
+      if (parsed && Array.isArray(parsed.views) && parsed.views.length) {
+        parsed.views.forEach((v: any) => { v.items = fix(v.items || []); v.connectors = Array.isArray(v.connectors) ? v.connectors : [] })
+        views.value = parsed.views
+        activeViewId.value = parsed.views.some((v: any) => v.id === parsed.activeViewId) ? parsed.activeViewId : parsed.views[0].id
+        loadView(activeView.value)
       }
     } else {
-      const raw = localStorage.getItem('isoform-scene-v1')
-      if (raw) { const parsed = JSON.parse(raw); if (Array.isArray(parsed) && parsed.length) { items.value = parsed.map((i: any) => { const it = { ...i, anim: ['bounce', 'float', 'sway'].includes(i.anim) ? 'none' : i.anim }; snapItem(it); return it }); connectors.value = [] } }
+      const raw2 = localStorage.getItem('isoform-scene-v2')
+      if (raw2) {
+        const parsed = JSON.parse(raw2)
+        if (parsed && Array.isArray(parsed.items) && parsed.items.length) {
+          items.value = fix(parsed.items); connectors.value = Array.isArray(parsed.connectors) ? parsed.connectors : []
+          views.value = [{ id: uid(), name: 'Network Overview', items: items.value, connectors: connectors.value }]; activeViewId.value = views.value[0].id
+        }
+      }
     }
   } catch {}
   window.addEventListener('keydown', onKey)
 })
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
-watch([items, connectors], () => { try { localStorage.setItem('isoform-scene-v2', JSON.stringify({ items: items.value, connectors: connectors.value })) } catch {} }, { deep: true })
+watch([items, connectors, views, activeViewId], () => { try { persistView(); localStorage.setItem('isoform-scene-v3', JSON.stringify({ views: views.value, activeViewId: activeViewId.value })) } catch {} }, { deep: true })
 
 function onKey(e: KeyboardEvent) {
   const inField = /INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement)?.tagName || '')
@@ -200,10 +236,10 @@ function onKey(e: KeyboardEvent) {
 
 function addAsset(type: string, x = 720, y = 420, src?: string, name?: string) {
   const def = PALETTE.find(p => p.type === type)
-  const size = type === 'image' ? 160 : 120
+  const size = type === 'image' ? 160 : type === 'zone' ? 360 : 120
   const p = snapFor(x, y, size)
-  const item: Item = { id: uid(), type, name: name || def?.name || 'Image', x: p.x, y: p.y, size, rotation: 0, opacity: 1, color: def?.color || '#6c7cff', anim: 'none', duration: 2.4, src, label: type === 'text' ? 'Text' : (NETWORK_TYPES.has(type) ? (def?.name || '') : '') }
-  if (type === 'floor') items.value.unshift(item); else items.value.push(item)
+  const item: Item = { id: uid(), type, name: name || def?.name || 'Image', x: p.x, y: p.y, size, rotation: 0, opacity: 1, color: def?.color || '#6c7cff', anim: 'none', duration: 2.4, src, notes: '', fields: [], label: type === 'text' ? 'Text' : type === 'zone' ? 'Zone' : (NETWORK_TYPES.has(type) ? (def?.name || '') : '') }
+  if (type === 'floor' || type === 'zone') items.value.unshift(item); else items.value.push(item)
   selectedId.value = item.id; selectedConnId.value = null; return item
 }
 function onPaletteDrag(e: DragEvent, type: string) { e.dataTransfer?.setData('application/x-isoform', type); e.dataTransfer!.effectAllowed = 'copy' }
@@ -235,7 +271,7 @@ function onItemDown(e: PointerEvent, item: Item) {
   ctx.value = null
   selectedId.value = item.id; selectedConnId.value = null
   if (mode.value === 'connect') {
-    if (item.type === 'floor' || item.type === 'text') return
+    if (item.type === 'floor' || item.type === 'text' || item.type === 'zone') return
     if (!connectSource.value) { connectSource.value = item.id; return }
     if (connectSource.value === item.id) { connectSource.value = null; return }
     if (!connectors.value.some(c => (c.from === connectSource.value && c.to === item.id) || (c.from === item.id && c.to === connectSource.value))) {
@@ -280,18 +316,31 @@ function moveLayer(dir: 1 | -1) {
 function clearAll() { if (confirm('Clear all assets from the canvas?')) { items.value = []; connectors.value = []; selectedId.value = null; selectedConnId.value = null; connectSource.value = null } }
 function resetSample() { const s = sample(); items.value = s.items; connectors.value = s.connectors; selectedId.value = null; selectedConnId.value = null; connectSource.value = null }
 
+function fitZoom() {
+  const w = stageWrap.value; if (!w) return
+  zoom.value = Math.max(0.2, Math.min(2, Math.min(w.clientWidth / 1600, w.clientHeight / 1000)))
+  w.scrollTo({ left: 0, top: 0 })
+}
 async function exportPng() {
   if (!stageEl.value) return
   const url = await toPng(stageEl.value, { pixelRatio: 2, backgroundColor: bgColor.value, cacheBust: true })
   const a = document.createElement('a'); a.download = 'isoform.png'; a.href = url; a.click()
 }
 function exportJson() {
-  const blob = new Blob([JSON.stringify({ items: items.value, connectors: connectors.value }, null, 2)], { type: 'application/json' })
-  const a = document.createElement('a'); a.download = 'isoform-scene.json'; a.href = URL.createObjectURL(blob); a.click(); URL.revokeObjectURL(a.href)
+  persistView()
+  const blob = new Blob([JSON.stringify({ views: views.value, activeViewId: activeViewId.value }, null, 2)], { type: 'application/json' })
+  const a = document.createElement('a'); a.download = 'isoform-project.json'; a.href = URL.createObjectURL(blob); a.click(); URL.revokeObjectURL(a.href)
 }
 function onImport(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return
-  f.text().then(t => { const parsed = JSON.parse(t); if (Array.isArray(parsed)) { items.value = parsed; connectors.value = [] } else if (parsed && Array.isArray(parsed.items)) { items.value = parsed.items; connectors.value = Array.isArray(parsed.connectors) ? parsed.connectors : [] } else throw new Error('bad'); selectedId.value = null; selectedConnId.value = null }).catch(() => alert('Invalid scene JSON'))
+  f.text().then(t => {
+    const parsed = JSON.parse(t)
+    if (parsed && Array.isArray(parsed.views) && parsed.views.length) { views.value = parsed.views; activeViewId.value = parsed.views.some((v: any) => v.id === parsed.activeViewId) ? parsed.activeViewId : parsed.views[0].id; loadView(activeView.value) }
+    else if (Array.isArray(parsed)) { items.value = parsed; connectors.value = []; persistView() }
+    else if (parsed && Array.isArray(parsed.items)) { items.value = parsed.items; connectors.value = Array.isArray(parsed.connectors) ? parsed.connectors : []; persistView() }
+    else throw new Error('bad')
+    selectedId.value = null; selectedConnId.value = null
+  }).catch(() => alert('Invalid scene JSON'))
   ;(e.target as HTMLInputElement).value = ''
 }
 const gridStyle = computed(() => {
@@ -302,167 +351,287 @@ const gridStyle = computed(() => {
 </script>
 
 <template>
-  <div class="flex flex-col h-screen overflow-hidden bg-background text-foreground" @click="ctx = null">
-    <header class="h-14 flex-none flex items-center gap-2 px-3.5 border-b bg-card">
-      <div class="flex items-center gap-2.5 mr-2">
-        <div class="w-[30px] h-[30px] rounded-lg grid place-items-center font-black text-white" style="background:linear-gradient(135deg,var(--brand),var(--accent2))">⬢</div>
-        <div>
-          <div class="font-extrabold leading-none">Isoform</div>
-          <div class="text-[11px] text-muted-foreground mt-0.5">Network, home &amp; isometric diagrams</div>
-        </div>
+  <div class="flex h-screen overflow-hidden bg-background text-foreground" @click="ctx = null">
+    <aside class="w-[300px] flex-none border-r bg-card flex flex-col min-h-0">
+      <div class="px-3.5 pt-3.5">
+        <div class="text-[11px] tracking-[0.14em] text-muted-foreground font-medium">NETWORK MAPS /</div>
+        <div class="font-bold text-[15px] truncate">{{ activeView.name }}</div>
       </div>
-      <Button size="sm" :variant="mode === 'connect' ? 'default' : 'outline'" @click="mode = mode === 'connect' ? 'move' : 'connect'; connectSource = null">🔗 Connect</Button>
-      <Button size="sm" :variant="playing ? 'default' : 'outline'" @click="playing = !playing">{{ playing ? '⏸ Pause anim' : '▶ Play anim' }}</Button>
-      <Button size="sm" :variant="showGrid ? 'default' : 'outline'" @click="showGrid = !showGrid">Grid</Button>
-      <div class="flex items-center gap-1.5">
-        <Button size="sm" variant="outline" @click="zoom = Math.max(.4, +(zoom - .1).toFixed(2))">−</Button>
-        <span class="w-12 text-center text-[13px]">{{ Math.round(zoom * 100) }}%</span>
-        <Button size="sm" variant="outline" @click="zoom = Math.min(2, +(zoom + .1).toFixed(2))">+</Button>
-      </div>
-      <div class="flex-1" />
-      <Button size="sm" variant="ghost" @click="resetSample">Sample</Button>
-      <Button size="sm" variant="outline" @click="importInput?.click()">Import JSON</Button>
-      <Button size="sm" variant="outline" @click="exportJson">Export JSON</Button>
-      <Button size="sm" @click="exportPng">Export PNG</Button>
-      <Button size="sm" variant="ghost" class="text-destructive hover:text-destructive" @click="clearAll">Clear</Button>
-      <input ref="importInput" type="file" accept="application/json" hidden @change="onImport">
-    </header>
 
-    <div class="flex flex-1 min-h-0">
-      <aside class="w-[224px] flex-none border-r bg-card p-3.5 overflow-auto">
-        <Label>Network &amp; Home — drag to canvas</Label>
-        <div class="grid grid-cols-2 gap-2">
-          <div v-for="p in PALETTE_NETWORK" :key="p.type" draggable="true" @dragstart="onPaletteDrag($event, p.type)" @click="addAsset(p.type)"
-            class="rounded-xl border bg-secondary/40 p-2 text-center cursor-grab hover:border-primary transition-colors" :title="`Drag or click to add ${p.name}`">
-            <div class="h-16"><IsoAsset :type="p.type" :color="p.color" /></div>
-            <div class="text-xs mt-1">{{ p.name }}</div>
+      <div class="flex-1 overflow-auto p-3.5">
+        <!-- component editor (opens when a component is selected, like Isoflow) -->
+        <template v-if="selected">
+          <div class="flex items-center gap-1 mb-3">
+            <Button variant="ghost" size="sm" class="-ml-2" @click="selectedId = null"><ArrowLeft class="w-4 h-4 mr-1" /> Components</Button>
+            <div class="flex-1" />
+            <Button variant="ghost" size="icon" class="h-8 w-8 text-destructive hover:text-destructive" title="Delete component" @click="removeSelected"><Trash2 class="w-4 h-4" /></Button>
           </div>
-        </div>
-        <Label class="mt-5">Shapes</Label>
-        <div class="grid grid-cols-2 gap-2">
-          <div v-for="p in PALETTE_SHAPES" :key="p.type" draggable="true" @dragstart="onPaletteDrag($event, p.type)" @click="addAsset(p.type)"
-            class="rounded-xl border bg-secondary/40 p-2 text-center cursor-grab hover:border-primary transition-colors" :title="`Drag or click to add ${p.name}`">
-            <div v-if="p.type === 'text'" class="h-16 grid place-items-center font-extrabold text-xl" :style="{ color: p.color }">T</div>
-            <div v-else class="h-16"><IsoAsset :type="p.type" :color="p.color" /></div>
-            <div class="text-xs mt-1">{{ p.name }}</div>
+          <div class="font-bold text-[15px] mb-1 truncate">{{ selected.label || selected.name }}</div>
+          <div class="flex items-baseline gap-2 mb-4">
+            <span class="text-[26px] font-extrabold leading-none">{{ connCount(selected.id) }}</span>
+            <span class="text-[11px] tracking-[0.12em] text-muted-foreground">CONNECTION{{ connCount(selected.id) === 1 ? '' : 'S' }} OF THIS COMPONENT</span>
           </div>
-        </div>
-        <div class="mt-5">
-          <Label>Your images</Label>
-          <Button variant="outline" class="w-full" @click="fileInput?.click()">＋ Upload image asset</Button>
-          <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="readImageFiles(($event.target as HTMLInputElement).files!); ($event.target as HTMLInputElement).value = ''">
-          <p class="text-xs text-muted-foreground leading-relaxed mt-2">Or drop image files straight onto the canvas. They become draggable assets.</p>
-        </div>
-        <div class="mt-5">
-          <Label>How it works</Label>
-          <p class="text-xs text-muted-foreground leading-relaxed m-0">Drag nodes onto the grid, then use <b class="text-foreground">Connect</b> mode: click one node, then another, to draw a cable. <b class="text-foreground">Right-click</b> any item or cable to adjust it. <b class="text-foreground">Del</b> removes, <b class="text-foreground">Ctrl+D</b> duplicates.</p>
-        </div>
-      </aside>
-
-      <main ref="stageWrap" class="flex-1 overflow-auto relative bg-[#0b0d12]" @click.self="selectedId = null; selectedConnId = null; connectSource = null; ctx = null">
-        <div v-if="mode === 'connect'" class="sticky top-2.5 ml-2.5 z-40 inline-block rounded-lg px-3 py-1.5 text-[13px] font-semibold text-white pointer-events-none" style="background:var(--brand)">Connect mode — {{ connectSource ? 'now click the second node (click the same node again to cancel)' : 'click the first node' }} · Esc to cancel</div>
-        <div v-if="dropActive" class="fixed z-30 grid place-items-center rounded-2xl border-2 border-dashed pointer-events-none font-bold" style="inset:70px 290px 20px 240px;border-color:var(--brand);background:rgba(108,124,255,.08)">Drop to add asset</div>
-        <div ref="stageEl" :class="{ paused: !playing }" @dragover.prevent="dropActive = true" @dragleave="dropActive = false" @drop.prevent="onDrop"
-          :style="{ ...gridStyle, width: '1600px', height: '1000px', position: 'relative', transform: `scale(${zoom})`, transformOrigin: 'top left' }">
-          <div v-if="!items.length" style="position:absolute;inset:0;display:grid;place-items:center;color:var(--muted2);text-align:center;pointer-events:none">
-            <div><div style="font-size:20px;color:var(--text);font-weight:700;margin-bottom:6px">Empty canvas</div>Drag an asset from the left, or drop an image file here.</div>
+          <div class="mb-3.5">
+            <Label>{{ selected.type === 'text' ? 'Text' : 'Label' }}</Label>
+            <Input v-model="selected.label" :placeholder="selected.type === 'text' ? 'Text…' : 'Label shown on the map…'" />
           </div>
-          <div :style="{ position: 'absolute', inset: '0' }">
-          <svg v-if="sceneFloor" width="1600" height="1000" style="position:absolute;inset:0;pointer-events:none">
-            <polygon points="800,290 1280,530 800,770 320,530" :fill="hexA(floorColor, .55)" :stroke="hexA(gridColor, .5)" stroke-width="2" />
-            <polygon points="320,530 800,770 1280,530 1280,548 800,788 320,548" :fill="hexA(floorColor, .85)" />
-          </svg>
-          <svg width="1600" height="1000" style="position:absolute;inset:0" :style="{ pointerEvents: 'none' }">
-            <g v-for="c in connectors" :key="c.id">
-              <path :d="connPath(c)" fill="none" stroke="transparent" stroke-width="14" style="pointer-events:stroke;cursor:pointer" @click.stop="selectedConnId = c.id; selectedId = null; ctx = null" @contextmenu="onConnContext($event, c)" />
-              <path :d="connPath(c)" fill="none" :stroke="c.id === selectedConnId ? '#ffb020' : c.color" :stroke-width="c.id === selectedConnId ? c.width + 1.5 : c.width" :stroke-dasharray="c.dashed ? '8 6' : 'none'" stroke-linejoin="round" stroke-linecap="round" style="pointer-events:none" />
-              <template v-if="connEnds(c)">
-                <circle :cx="connEnds(c)!.p.x" :cy="connEnds(c)!.p.y" r="4" :fill="c.id === selectedConnId ? '#ffb020' : c.color" style="pointer-events:none" />
-                <circle :cx="connEnds(c)!.q.x" :cy="connEnds(c)!.q.y" r="4" :fill="c.id === selectedConnId ? '#ffb020' : c.color" style="pointer-events:none" />
-              </template>
-            </g>
-          </svg>
-          <div v-for="item in items" :key="item.id" data-item
-            :style="{ position: 'absolute', left: item.x + 'px', top: item.y + 'px', width: item.size + 'px', height: item.size + 'px', opacity: item.opacity, cursor: mode === 'connect' ? 'crosshair' : 'grab', outline: item.id === connectSource ? '3px solid var(--accent2)' : item.id === selectedId ? '2px dashed var(--brand)' : 'none', outlineOffset: '4px', borderRadius: '6px', touchAction: 'none' }"
-            @pointerdown="onItemDown($event, item)" @pointermove="onItemMove($event, item)" @pointerup="onItemUp" @contextmenu="onItemContext($event, item)">
-            <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', transform: `scaleX(${item.mirrored ? -1 : 1}) rotate(${item.rotation}deg)`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none', filter: mono && item.type === 'image' ? 'grayscale(1) brightness(1.25)' : 'none' }">
-              <div v-if="item.type === 'text'" :style="{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', textAlign: 'center', fontWeight: 700, lineHeight: 1.25, color: effColor(item), fontSize: Math.max(12, item.size / 7) + 'px', padding: '8px' }">{{ item.label || 'Text' }}</div>
-              <IsoAsset v-else :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" />
+          <div class="mb-3.5">
+            <Label>Icon</Label>
+            <div class="flex items-center gap-3 rounded-lg border bg-secondary/40 px-3 py-2">
+              <div class="w-10 h-10 flex-none">
+                <div v-if="selected.type === 'text'" class="w-full h-full grid place-items-center font-extrabold text-lg" :style="{ color: selected.color }">T</div>
+                <IsoAsset v-else :type="selected.type" :color="effColor(selected)" :src="selected.src" :name="selected.name" />
+              </div>
+              <div class="min-w-0">
+                <div class="text-sm font-medium truncate">{{ selected.name }}</div>
+                <div class="text-[11px] text-muted-foreground">{{ NETWORK_TYPES.has(selected.type) ? 'Network' : selected.type === 'image' ? 'Image' : 'Shape' }}</div>
+              </div>
             </div>
-            <div v-if="item.label && item.type !== 'text'" :style="{ position: 'absolute', left: '-30%', top: 'calc(100% + 2px)', width: '160%', textAlign: 'center', fontSize: '12.5px', fontWeight: 600, color: labelColor, textShadow: '0 1px 4px rgba(0,0,0,.35)', pointerEvents: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }">{{ item.label }}</div>
-            <template v-if="item.id === selectedId && mode === 'move'">
-              <div style="position:absolute;left:50%;top:-26px;width:1px;height:18px;background:var(--brand);transform:translateX(-50%);pointer-events:none" />
-              <div title="Drag to rotate" :style="{ position: 'absolute', left: '50%', top: '-38px', width: '15px', height: '15px', marginLeft: '-8px', borderRadius: '50%', background: 'var(--panel)', border: '2px solid var(--brand)', cursor: 'grab', touchAction: 'none', zIndex: 5 }"
-                @pointerdown.stop="onHandleDown($event, item, 'rotate')" @pointermove.stop="onHandleMove($event, item)" @pointerup.stop="onHandleUp" />
-              <div title="Drag to resize" :style="{ position: 'absolute', right: '-9px', bottom: '-9px', width: '16px', height: '16px', borderRadius: '4px', background: 'var(--panel)', border: '2px solid var(--brand)', cursor: 'nwse-resize', touchAction: 'none', zIndex: 5 }"
-                @pointerdown.stop="onHandleDown($event, item, 'resize')" @pointermove.stop="onHandleMove($event, item)" @pointerup.stop="onHandleUp" />
+          </div>
+          <div class="mb-3.5">
+            <Label>Notes</Label>
+            <textarea v-model="selected.notes" rows="4" placeholder="Free-form notes about this component…" class="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-y" />
+          </div>
+          <div class="mb-3.5">
+            <Label>Fields</Label>
+            <div v-for="(f, idx) in (selected.fields ||= [])" :key="idx" class="flex gap-1.5 mb-1.5">
+              <Input v-model="f.k" placeholder="Field" class="flex-1" />
+              <Input v-model="f.v" placeholder="Value" class="flex-1" />
+              <Button variant="ghost" size="icon" class="h-9 w-8 flex-none" @click="selected.fields!.splice(idx, 1)"><X class="w-4 h-4" /></Button>
+            </div>
+            <Button variant="outline" size="sm" @click="selected.fields!.push({ k: '', v: '' })"><Plus class="w-3.5 h-3.5 mr-1" /> Add field</Button>
+          </div>
+          <div class="mb-3.5">
+            <Label>Appearance — size</Label>
+            <div class="grid grid-cols-3 gap-1 rounded-lg border p-1">
+              <Button size="sm" :variant="selected.size === 60 ? 'default' : 'ghost'" @click="selected.size = 60; onSizeChanged(selected)">Small</Button>
+              <Button size="sm" :variant="selected.size === 120 ? 'default' : 'ghost'" @click="selected.size = 120; onSizeChanged(selected)">Medium</Button>
+              <Button size="sm" :variant="selected.size === 180 ? 'default' : 'ghost'" @click="selected.size = 180; onSizeChanged(selected)">Large</Button>
+            </div>
+          </div>
+          <Separator class="my-4" />
+          <Label>Adjust</Label>
+          <div v-if="selected.type !== 'image'" class="mb-3.5">
+            <Label>Color</Label>
+            <input v-model="selected.color" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer">
+          </div>
+          <div class="mb-3.5">
+            <Label>Size — {{ selected.size }}px</Label>
+            <Slider :model-value="[selected.size]" :min="GRID_TYPES.has(selected.type) ? 60 : 20" :max="800" :step="GRID_TYPES.has(selected.type) ? 60 : 1" @update:model-value="(v: any) => { if (v?.length) { selected!.size = v[0]; onSizeChanged(selected!) } }" />
+          </div>
+          <div class="mb-3.5">
+            <Label>Rotation — {{ selected.rotation }}°</Label>
+            <Slider :model-value="[selected.rotation]" :min="-180" :max="180" :step="1" @update:model-value="(v: any) => { if (v?.length) selected!.rotation = v[0] }" />
+          </div>
+          <div class="mb-3.5">
+            <Label>Opacity — {{ selected.opacity }}</Label>
+            <Slider :model-value="[selected.opacity]" :min="0.1" :max="1" :step="0.05" @update:model-value="(v: any) => { if (v?.length) selected!.opacity = v[0] }" />
+          </div>
+          <div class="grid grid-cols-2 gap-2.5 mb-3.5">
+            <div><Label>X</Label><Input v-model.number="selected.x" type="number" @change="snapItem(selected)" /></div>
+            <div><Label>Y</Label><Input v-model.number="selected.y" type="number" @change="snapItem(selected)" /></div>
+          </div>
+          <div class="mb-3.5">
+            <Label>Animation</Label>
+            <select v-model="selected.anim" class="flex h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+              <option v-for="a in ANIMS" :key="a" :value="a">{{ a }}</option>
+            </select>
+          </div>
+          <div v-if="selected.anim !== 'none'" class="mb-3.5">
+            <Label>Duration — {{ selected.duration }}s</Label>
+            <Slider :model-value="[selected.duration]" :min="0.4" :max="8" :step="0.2" @update:model-value="(v: any) => { if (v?.length) selected!.duration = v[0] }" />
+          </div>
+          <div class="flex items-center justify-between mb-3.5">
+            <span class="text-sm">Flip (mirror)</span>
+            <Switch :model-value="!!selected.mirrored" @update:model-value="(v: boolean) => selected!.mirrored = v" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <Button size="sm" variant="outline" @click="moveLayer(1)">Bring fwd</Button>
+            <Button size="sm" variant="outline" @click="moveLayer(-1)">Send back</Button>
+            <Button size="sm" variant="outline" @click="duplicateSelected()">Duplicate</Button>
+            <Button size="sm" variant="destructive" @click="removeSelected()">Delete</Button>
+          </div>
+        </template>
+
+        <!-- map browser -->
+        <template v-else>
+          <div class="flex items-center justify-between mb-2">
+            <Label class="!mb-0">Views — {{ views.length }}</Label>
+            <Button size="sm" variant="outline" @click="createView"><Plus class="w-3.5 h-3.5 mr-1" /> Create view</Button>
+          </div>
+          <div class="flex flex-col gap-1.5 mb-5">
+            <div v-for="v in views" :key="v.id" class="group flex items-center gap-2 rounded-lg border px-3 py-2 cursor-pointer transition-colors" :class="v.id === activeViewId ? 'border-primary bg-accent/50' : 'hover:border-primary/50'" @click="switchView(v.id)">
+              <div class="flex-1 min-w-0">
+                <div class="text-sm font-medium truncate">{{ v.name }}</div>
+                <div class="text-[11px] text-muted-foreground">{{ v.id === activeViewId ? items.length : (v.items?.length || 0) }} components</div>
+              </div>
+              <Button v-if="views.length > 1" variant="ghost" size="icon" class="h-7 w-7 opacity-0 group-hover:opacity-100 text-destructive hover:text-destructive" title="Delete view" @click.stop="deleteView(v.id)"><Trash2 class="w-3.5 h-3.5" /></Button>
+            </div>
+          </div>
+
+          <Label>Components — {{ items.length }}</Label>
+          <div class="flex flex-col gap-0.5 mb-5">
+            <div v-for="item in items" :key="item.id" class="flex items-center gap-2.5 rounded-lg px-2 py-1.5 cursor-pointer transition-colors" :class="item.id === selectedId ? 'bg-accent' : 'hover:bg-accent/60'" @click="selectedId = item.id; selectedConnId = null">
+              <div class="w-[34px] h-[34px] flex-none">
+                <div v-if="item.type === 'text'" class="w-full h-full grid place-items-center font-extrabold" :style="{ color: item.color }">T</div>
+                <IsoAsset v-else :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" />
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="text-[13px] font-medium truncate leading-tight">{{ item.label || item.name }}</div>
+                <div class="text-[11px] text-muted-foreground">{{ connCount(item.id) }} connection{{ connCount(item.id) === 1 ? '' : 's' }}</div>
+              </div>
+              <Pencil class="w-3.5 h-3.5 text-muted-foreground flex-none" />
+            </div>
+            <div v-if="!items.length" class="text-xs text-muted-foreground py-1">No components in this view yet — add some below.</div>
+          </div>
+
+          <Label>Add component</Label>
+          <div class="grid grid-cols-3 gap-1.5 mb-2">
+            <div v-for="p in PALETTE_NETWORK" :key="p.type" draggable="true" @dragstart="onPaletteDrag($event, p.type)" @click="addAsset(p.type)"
+              class="rounded-lg border bg-secondary/40 p-1.5 text-center cursor-grab hover:border-primary transition-colors" :title="`Drag or click to add ${p.name}`">
+              <div class="h-10"><IsoAsset :type="p.type" :color="p.color" /></div>
+              <div class="text-[10px] leading-tight mt-0.5 truncate">{{ p.name }}</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5 mb-5">
+            <div v-for="p in PALETTE_SHAPES" :key="p.type" draggable="true" @dragstart="onPaletteDrag($event, p.type)" @click="addAsset(p.type)"
+              class="rounded-lg border bg-secondary/40 p-1.5 text-center cursor-grab hover:border-primary transition-colors" :title="`Drag or click to add ${p.name}`">
+              <div v-if="p.type === 'text'" class="h-10 grid place-items-center font-extrabold" :style="{ color: p.color }">T</div>
+              <div v-else class="h-10"><IsoAsset :type="p.type" :color="p.color" /></div>
+              <div class="text-[10px] leading-tight mt-0.5 truncate">{{ p.name }}</div>
+            </div>
+          </div>
+
+          <Label>Your images</Label>
+          <Button variant="outline" class="w-full mb-1.5" @click="fileInput?.click()">＋ Upload image asset</Button>
+          <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="readImageFiles(($event.target as HTMLInputElement).files!); ($event.target as HTMLInputElement).value = ''">
+          <p class="text-xs text-muted-foreground leading-relaxed mt-0 mb-5">Or drop image files straight onto the canvas.</p>
+
+          <Label>Scene</Label>
+          <div class="grid grid-cols-4 gap-1.5 mb-3">
+            <Button v-for="p in THEME_PRESETS" :key="p.name" size="sm" class="px-1 text-[11px]" :variant="bgColor === p.bg && mono === p.mono ? 'default' : 'outline'" @click="applyTheme(p)">{{ p.name }}</Button>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5 mb-3">
+            <div><Label>Background</Label><input v-model="bgColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
+            <div><Label>Grid</Label><input v-model="gridColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
+          </div>
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-sm">Blueprint ink</span>
+            <Switch :model-value="mono" @update:model-value="(v: boolean) => mono = v" />
+          </div>
+          <div v-if="mono" class="mb-3"><Label>Ink color (all assets)</Label><input v-model="inkColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-sm">Scene floor</span>
+            <Switch :model-value="sceneFloor" @update:model-value="(v: boolean) => sceneFloor = v" />
+          </div>
+          <div v-if="sceneFloor" class="mb-3"><Label>Floor color</Label><input v-model="floorColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
+
+          <Separator class="my-4" />
+          <Label>Project</Label>
+          <div class="grid grid-cols-2 gap-2">
+            <Button size="sm" variant="outline" @click="resetSample">Sample</Button>
+            <Button size="sm" variant="outline" @click="importInput?.click()">Import JSON</Button>
+            <Button size="sm" variant="outline" @click="exportJson">Export JSON</Button>
+            <Button size="sm" variant="ghost" class="text-destructive hover:text-destructive" @click="clearAll">Clear view</Button>
+          </div>
+          <input ref="importInput" type="file" accept="application/json" hidden @change="onImport">
+          <p class="text-xs text-muted-foreground leading-relaxed mt-4 mb-0">Use <b class="text-foreground">Connect</b> mode to draw cables, <b class="text-foreground">right-click</b> any item or cable for quick adjust. <b class="text-foreground">Del</b> removes, <b class="text-foreground">Ctrl+D</b> duplicates.</p>
+        </template>
+      </div>
+    </aside>
+
+    <main ref="stageWrap" class="flex-1 overflow-auto relative bg-[#0b0d12] min-w-0" @click.self="selectedId = null; selectedConnId = null; connectSource = null; ctx = null">
+      <!-- floating toolbar, like Isoflow -->
+      <div class="sticky top-3 z-40 flex justify-center pointer-events-none">
+        <div class="pointer-events-auto flex items-center gap-1 rounded-full border bg-popover/95 backdrop-blur px-2 py-1.5 shadow-2xl">
+          <Button variant="ghost" size="icon" class="h-8 w-8 rounded-full" :class="mode === 'move' ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground' : ''" title="Select / move" @click="mode = 'move'"><MousePointer2 class="w-4 h-4" /></Button>
+          <Button variant="ghost" size="icon" class="h-8 w-8 rounded-full" :class="mode === 'connect' ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground' : ''" title="Connect mode — click two nodes to draw a cable" @click="mode = mode === 'connect' ? 'move' : 'connect'; connectSource = null"><Link2 class="w-4 h-4" /></Button>
+          <Button variant="ghost" size="icon" class="h-8 w-8 rounded-full" title="Add text box" @click="addAsset('text')"><Type class="w-4 h-4" /></Button>
+          <div class="w-px h-5 bg-border mx-1" />
+          <Button variant="ghost" size="icon" class="h-8 w-8 rounded-full" :class="showGrid ? 'bg-accent' : ''" title="Toggle grid" @click="showGrid = !showGrid"><LayoutGrid class="w-4 h-4" /></Button>
+          <Button variant="ghost" size="icon" class="h-8 w-8 rounded-full" :title="playing ? 'Pause animations' : 'Play animations'" @click="playing = !playing"><Pause v-if="playing" class="w-4 h-4" /><Play v-else class="w-4 h-4" /></Button>
+          <div class="w-px h-5 bg-border mx-1" />
+          <Button variant="ghost" size="icon" class="h-8 w-8 rounded-full" title="Rotate view counter-clockwise" @click="rotateCamera(-1)"><RotateCcw class="w-4 h-4" /></Button>
+          <Button variant="ghost" size="icon" class="h-8 w-8 rounded-full" title="Rotate view clockwise" @click="rotateCamera(1)"><RotateCw class="w-4 h-4" /></Button>
+          <div class="w-px h-5 bg-border mx-1" />
+          <Button variant="ghost" size="icon" class="h-8 w-8 rounded-full" title="Export PNG" @click="exportPng"><ImageDown class="w-4 h-4" /></Button>
+        </div>
+      </div>
+      <div v-if="mode === 'connect'" class="sticky top-[60px] z-40 flex justify-center pointer-events-none">
+        <div class="rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold text-white shadow-xl" style="background:var(--brand)">Connect mode — {{ connectSource ? 'now click the second node (same node again cancels)' : 'click the first node' }} · Esc to cancel</div>
+      </div>
+
+      <div v-if="dropActive" class="fixed z-30 grid place-items-center rounded-2xl border-2 border-dashed pointer-events-none font-bold" style="inset:16px 16px 16px 316px;border-color:var(--brand);background:rgba(108,124,255,.08)">Drop to add asset</div>
+
+      <div ref="stageEl" :class="{ paused: !playing }" @dragover.prevent="dropActive = true" @dragleave="dropActive = false" @drop.prevent="onDrop"
+        :style="{ ...gridStyle, width: '1600px', height: '1000px', position: 'relative', transform: `scale(${zoom})`, transformOrigin: 'top left' }">
+        <div v-if="!items.length" style="position:absolute;inset:0;display:grid;place-items:center;color:var(--muted2);text-align:center;pointer-events:none">
+          <div><div style="font-size:20px;color:var(--text);font-weight:700;margin-bottom:6px">Empty view</div>Add components from the left panel, or drop an image file here.</div>
+        </div>
+        <div :style="{ position: 'absolute', inset: '0' }">
+        <svg v-if="sceneFloor" width="1600" height="1000" style="position:absolute;inset:0;pointer-events:none">
+          <polygon points="800,290 1280,530 800,770 320,530" :fill="hexA(floorColor, .55)" :stroke="hexA(gridColor, .5)" stroke-width="2" />
+          <polygon points="320,530 800,770 1280,530 1280,548 800,788 320,548" :fill="hexA(floorColor, .85)" />
+        </svg>
+        <svg width="1600" height="1000" style="position:absolute;inset:0" :style="{ pointerEvents: 'none' }">
+          <g v-for="c in connectors" :key="c.id">
+            <path :d="connPath(c)" fill="none" stroke="transparent" stroke-width="14" style="pointer-events:stroke;cursor:pointer" @click.stop="selectedConnId = c.id; selectedId = null; ctx = null" @contextmenu="onConnContext($event, c)" />
+            <path :d="connPath(c)" fill="none" :stroke="c.id === selectedConnId ? '#ffb020' : c.color" :stroke-width="c.id === selectedConnId ? c.width + 1.5 : c.width" :stroke-dasharray="c.dashed ? '8 6' : 'none'" stroke-linejoin="round" stroke-linecap="round" style="pointer-events:none" />
+            <template v-if="connEnds(c)">
+              <circle :cx="connEnds(c)!.p.x" :cy="connEnds(c)!.p.y" r="4" :fill="c.id === selectedConnId ? '#ffb020' : c.color" style="pointer-events:none" />
+              <circle :cx="connEnds(c)!.q.x" :cy="connEnds(c)!.q.y" r="4" :fill="c.id === selectedConnId ? '#ffb020' : c.color" style="pointer-events:none" />
             </template>
+          </g>
+        </svg>
+        <template v-for="c in connectors" :key="'lbl-' + c.id">
+          <div v-if="c.label && connBend(c)" :style="{ position: 'absolute', left: connBend(c)!.x + 'px', top: connBend(c)!.y + 'px', transform: 'translate(-50%,-50%)', background: '#fff', color: '#1c2333', border: '1px solid #d7dde8', borderRadius: '999px', padding: '1px 8px', fontSize: '10.5px', fontWeight: 600, whiteSpace: 'nowrap', pointerEvents: 'none', zIndex: 3, boxShadow: '0 1px 4px rgba(20,26,43,.18)' }">{{ c.label }}</div>
+        </template>
+        <div v-for="item in items" :key="item.id" data-item
+          :style="{ position: 'absolute', left: item.x + 'px', top: item.y + 'px', width: item.size + 'px', height: item.size + 'px', opacity: item.opacity, cursor: mode === 'connect' ? 'crosshair' : 'grab', outline: item.id === connectSource ? '3px solid var(--accent2)' : item.id === selectedId ? '2px dashed var(--brand)' : 'none', outlineOffset: '4px', borderRadius: '6px', touchAction: 'none' }"
+          @pointerdown="onItemDown($event, item)" @pointermove="onItemMove($event, item)" @pointerup="onItemUp" @contextmenu="onItemContext($event, item)">
+          <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', transform: `scaleX(${item.mirrored ? -1 : 1}) rotate(${item.rotation}deg)`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none', filter: mono && item.type === 'image' ? 'grayscale(1) brightness(1.25)' : 'none' }">
+            <div v-if="item.type === 'text'" :style="{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', textAlign: 'center', fontWeight: 700, lineHeight: 1.25, color: effColor(item), fontSize: Math.max(12, item.size / 7) + 'px', padding: '8px' }">{{ item.label || 'Text' }}</div>
+            <IsoAsset v-else :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" />
           </div>
-          </div>
+          <div v-if="item.type === 'zone' && item.label" :style="{ position: 'absolute', left: '27%', top: '56%', transform: 'translate(-50%,-50%) rotate(-26.57deg)', background: '#191922', color: '#fff', fontSize: '11px', fontWeight: 600, padding: '2px 9px', borderRadius: '3px', whiteSpace: 'nowrap', pointerEvents: 'none', maxWidth: '90%', overflow: 'hidden', textOverflow: 'ellipsis' }">{{ item.label }}</div>
+          <div v-if="item.label && item.type !== 'text' && item.type !== 'zone' && item.id !== selectedId" :style="{ position: 'absolute', left: '50%', bottom: 'calc(100% + 7px)', transform: 'translateX(-50%)', background: '#fff', color: '#1c2333', border: '1px solid #d7dde8', borderRadius: '999px', padding: '2px 9px', fontSize: '11.5px', fontWeight: 600, whiteSpace: 'nowrap', pointerEvents: 'none', boxShadow: '0 1px 4px rgba(20,26,43,.18)', maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis' }">{{ item.label }}</div>
+          <template v-if="item.id === selectedId && mode === 'move'">
+            <div style="position:absolute;left:50%;top:-26px;width:1px;height:18px;background:var(--brand);transform:translateX(-50%);pointer-events:none" />
+            <div title="Drag to rotate" :style="{ position: 'absolute', left: '50%', top: '-38px', width: '15px', height: '15px', marginLeft: '-8px', borderRadius: '50%', background: 'var(--panel)', border: '2px solid var(--brand)', cursor: 'grab', touchAction: 'none', zIndex: 5 }"
+              @pointerdown.stop="onHandleDown($event, item, 'rotate')" @pointermove.stop="onHandleMove($event, item)" @pointerup.stop="onHandleUp" />
+            <div title="Drag to resize" :style="{ position: 'absolute', right: '-9px', bottom: '-9px', width: '16px', height: '16px', borderRadius: '4px', background: 'var(--panel)', border: '2px solid var(--brand)', cursor: 'nwse-resize', touchAction: 'none', zIndex: 5 }"
+              @pointerdown.stop="onHandleDown($event, item, 'resize')" @pointermove.stop="onHandleMove($event, item)" @pointerup.stop="onHandleUp" />
+          </template>
         </div>
-      </main>
+        </div>
+      </div>
 
-      <aside class="w-[264px] flex-none border-l bg-card p-3.5 overflow-auto">
-        <Label>Camera</Label>
-        <div class="flex items-center gap-2 mb-2">
-          <Button variant="outline" size="sm" class="flex-1" @click="rotateCamera(-1)">⟲ Rotate</Button>
-          <div class="text-center min-w-[70px]">
-            <div class="font-extrabold leading-none">{{ CAM_DIRS[camDir] }}</div>
-            <div class="text-[11px] text-muted-foreground mt-1">{{ camDir * 90 }}° view</div>
-          </div>
-          <Button variant="outline" size="sm" class="flex-1" @click="rotateCamera(1)">Rotate ⟳</Button>
-        </div>
-        <p class="text-xs text-muted-foreground leading-relaxed m-0 mb-4">Rotates the whole scene 90° on the grid around its own centre — items stay snapped to the grid lines.</p>
-
-        <Label>Scene Colors</Label>
-        <div class="grid grid-cols-3 gap-2 mb-3">
-          <Button v-for="p in THEME_PRESETS" :key="p.name" size="sm" :variant="bgColor === p.bg && mono === p.mono ? 'default' : 'outline'" @click="applyTheme(p)">{{ p.name }}</Button>
-        </div>
-        <div class="grid grid-cols-2 gap-2.5 mb-3">
-          <div><Label>Background</Label><input v-model="bgColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
-          <div><Label>Grid</Label><input v-model="gridColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
-        </div>
-        <div class="flex items-center justify-between mb-3">
-          <span class="text-sm">Blueprint ink</span>
-          <Switch :model-value="mono" @update:model-value="(v: boolean) => mono = v" />
-        </div>
-        <div v-if="mono" class="mb-3"><Label>Ink color (all assets)</Label><input v-model="inkColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
-        <div class="flex items-center justify-between mb-3">
-          <span class="text-sm">Scene floor</span>
-          <Switch :model-value="sceneFloor" @update:model-value="(v: boolean) => sceneFloor = v" />
-        </div>
-        <div v-if="sceneFloor" class="mb-2"><Label>Floor color</Label><input v-model="floorColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
-
-        <Separator class="my-4" />
-        <Label>Layers — {{ items.length }}</Label>
-        <p class="text-xs text-muted-foreground leading-relaxed mt-0 mb-2">Right-click an item or a cable on the canvas to adjust it.</p>
-        <div class="flex flex-col-reverse gap-1">
-          <Button v-for="item in items" :key="item.id" variant="ghost" size="sm" class="justify-between font-normal" :class="item.id === selectedId ? 'bg-accent text-accent-foreground' : ''" @click="selectedId = item.id; selectedConnId = null">
-            <span class="truncate">{{ item.label || item.name }}</span>
-            <span class="text-[11px] text-muted-foreground ml-2 flex-none">{{ item.type }}</span>
-          </Button>
-          <div v-if="!items.length" class="text-xs text-muted-foreground">No layers yet.</div>
-        </div>
-      </aside>
-    </div>
+      <!-- floating zoom pill, like Isoflow -->
+      <div class="fixed bottom-4 z-40 flex items-center gap-1 rounded-full border bg-popover/95 backdrop-blur px-2 py-1.5 shadow-2xl" style="left:316px">
+        <Button variant="ghost" size="icon" class="h-7 w-7 rounded-full" title="Zoom out" @click="zoom = Math.max(.2, +(zoom - .1).toFixed(2))"><Minus class="w-4 h-4" /></Button>
+        <span class="w-12 text-center text-[13px] font-medium">{{ Math.round(zoom * 100) }}%</span>
+        <Button variant="ghost" size="icon" class="h-7 w-7 rounded-full" title="Zoom in" @click="zoom = Math.min(2.5, +(zoom + .1).toFixed(2))"><Plus class="w-4 h-4" /></Button>
+        <Button variant="ghost" size="icon" class="h-7 w-7 rounded-full" title="Fit to screen" @click="fitZoom"><Maximize class="w-4 h-4" /></Button>
+      </div>
+    </main>
 
     <!-- right-click adjust menu -->
     <div v-if="ctx && (ctxItem || ctxConn)" class="fixed z-50 w-[268px] rounded-xl border bg-popover text-popover-foreground shadow-2xl p-3.5" :style="ctxStyle" @click.stop @contextmenu.prevent>
       <template v-if="ctxItem">
         <div class="flex items-baseline justify-between mb-3">
-          <div class="font-bold truncate">{{ ctxItem.name }}</div>
-          <div class="text-[11px] text-muted-foreground ml-2 flex-none">{{ ctxItem.type }} · right-click menu</div>
+          <div class="font-bold truncate">{{ ctxItem.label || ctxItem.name }}</div>
+          <div class="text-[11px] text-muted-foreground ml-2 flex-none">{{ ctxItem.type }}</div>
         </div>
         <div class="mb-3">
           <Label>{{ ctxItem.type === 'text' ? 'Text' : 'Label' }}</Label>
-          <Input v-model="ctxItem.label" :placeholder="ctxItem.type === 'text' ? 'Text…' : 'Label under the node…'" />
+          <Input v-model="ctxItem.label" :placeholder="ctxItem.type === 'text' ? 'Text…' : 'Label shown on the map…'" />
         </div>
         <div v-if="ctxItem.type !== 'image'" class="mb-3">
           <Label>Color</Label>
           <input v-model="ctxItem.color" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer">
         </div>
         <div class="mb-3">
-          <Label>Size — {{ ctxItem.size }}px{{ GRID_TYPES.has(ctxItem.type) ? ` (${(ctxItem.size / 60)} cell${ctxItem.size > 60 ? 's' : ''})` : '' }}</Label>
+          <Label>Size — {{ ctxItem.size }}px</Label>
           <Slider :model-value="[ctxItem.size]" :min="GRID_TYPES.has(ctxItem.type) ? 60 : 20" :max="800" :step="GRID_TYPES.has(ctxItem.type) ? 60 : 1" @update:model-value="(v: any) => { if (v?.length) { ctxItem!.size = v[0]; onSizeChanged(ctxItem!) } }" />
         </div>
         <div class="mb-3">
@@ -472,16 +641,6 @@ const gridStyle = computed(() => {
         <div class="mb-3">
           <Label>Opacity — {{ ctxItem.opacity }}</Label>
           <Slider :model-value="[ctxItem.opacity]" :min="0.1" :max="1" :step="0.05" @update:model-value="(v: any) => { if (v?.length) ctxItem!.opacity = v[0] }" />
-        </div>
-        <div class="mb-3">
-          <Label>Animation</Label>
-          <select v-model="ctxItem.anim" class="flex h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
-            <option v-for="a in ANIMS" :key="a" :value="a">{{ a }}</option>
-          </select>
-        </div>
-        <div v-if="ctxItem.anim !== 'none'" class="mb-3">
-          <Label>Duration — {{ ctxItem.duration }}s</Label>
-          <Slider :model-value="[ctxItem.duration]" :min="0.4" :max="8" :step="0.2" @update:model-value="(v: any) => { if (v?.length) ctxItem!.duration = v[0] }" />
         </div>
         <div class="flex items-center justify-between mb-3">
           <span class="text-sm">Flip (mirror)</span>
@@ -499,6 +658,10 @@ const gridStyle = computed(() => {
         <div class="flex items-baseline justify-between mb-3">
           <div class="font-bold truncate">Connector</div>
           <div class="text-[11px] text-muted-foreground ml-2 flex-none">{{ items.find(i => i.id === ctxConn!.from)?.name || '?' }} → {{ items.find(i => i.id === ctxConn!.to)?.name || '?' }}</div>
+        </div>
+        <div class="mb-3">
+          <Label>Label on cable</Label>
+          <Input v-model="ctxConn.label" placeholder="e.g. PoE — mast @ 36 m" />
         </div>
         <div class="mb-3">
           <Label>Color</Label>
