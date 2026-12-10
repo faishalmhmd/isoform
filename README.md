@@ -27,4 +27,10 @@ npm run build
 npm run preview
 ```
 
-Built with Nuxt 3 + Vue 3.
+Built with Nuxt 3 + Vue 3. Architecture mirrors Isoflow's stack (adapted to
+Vue): Pinia stores split into a serializable model store and an ephemeral UI
+store, GSAP for camera/zoom animation, Paper.js geometry + the `pathfinding`
+library (A*) for connector auto-routing, chroma-js for colour work, Zod
+schemas validating imported projects and saved scenes, and shadcn-vue UI
+components. Rendering is DOM + SVG with a hand-rolled isometric projection
+(`lib/core.ts`).
