@@ -9,7 +9,7 @@ export const itemSchema = z.object({
   x: z.number(), y: z.number(), size: z.number(),
   rotation: z.number().default(0), opacity: z.number().default(1),
   color: z.string().default('#6c7cff'), anim: z.string().default('none'), duration: z.number().default(2.4),
-  src: z.string().optional(), mirrored: z.boolean().optional(), followCam: z.boolean().optional(), label: z.string().optional(),
+  src: z.string().optional(), mirrored: z.boolean().optional(), followCam: z.boolean().optional(), bw: z.number().optional(), bs: z.string().optional(), label: z.string().optional(),
   notes: z.string().optional(), fields: z.array(fieldSchema).optional()
 }).passthrough()
 export const connectorSchema = z.object({

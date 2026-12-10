@@ -1,7 +1,7 @@
 // Shared model types, grid math and the sample scene — the "CoordsUtils"
 // layer of Isoform (projection + snapping), independent of any store/UI.
 export type Anim = 'none' | 'spin' | 'pulse' | 'slide'
-export interface Item { id: string, type: string, name: string, x: number, y: number, size: number, rotation: number, opacity: number, color: string, anim: Anim, duration: number, src?: string, mirrored?: boolean, followCam?: boolean, label?: string, notes?: string, fields?: { k: string, v: string }[] }
+export interface Item { id: string, type: string, name: string, x: number, y: number, size: number, rotation: number, opacity: number, color: string, anim: Anim, duration: number, src?: string, mirrored?: boolean, followCam?: boolean, bw?: number, bs?: string, label?: string, notes?: string, fields?: { k: string, v: string }[] }
 export interface Connector { id: string, from: string, to: string, color: string, width: number, dashed: boolean, label?: string, style?: 'elbow' | 'curve' | 'auto', flow?: boolean }
 export interface View { id: string, name: string, items: Item[], connectors: Connector[] }
 
@@ -16,7 +16,7 @@ export function snapPos(x: number, y: number) {
   const j = Math.round((y / (GRID_H / 2) - x / (GRID_W / 2)) / 2)
   return { x: (i - j) * (GRID_W / 2), y: (i + j) * (GRID_H / 2) }
 }
-const GRID_TYPE_NAMES = ['cloud', 'router', 'switch', 'firewall', 'server', 'storage', 'desktop', 'laptop', 'wifi', 'camera', 'printer', 'phone', 'house', 'floor', 'cube', 'tower', 'slab', 'pyramid', 'cylinder', 'cone', 'stairs', 'zone', 'text']
+const GRID_TYPE_NAMES = ['cloud', 'router', 'switch', 'firewall', 'server', 'storage', 'desktop', 'laptop', 'wifi', 'camera', 'printer', 'phone', 'house', 'floor', 'cube', 'tower', 'slab', 'pyramid', 'cylinder', 'cone', 'stairs', 'zone', 'text', 'warehouse', 'person', 'forklift', 'truck', 'rack', 'pallet', 'boxes', 'container', 'barrel']
 export const GRID_TYPES = new Set(GRID_TYPE_NAMES)
 export function snapSize(item: Item) { if (GRID_TYPES.has(item.type)) item.size = Math.max(GRID_W, Math.round(item.size / GRID_W) * GRID_W) }
 // The drawn grid's vertices sit on the coset where (x/15 + y/7.5) is ODD and

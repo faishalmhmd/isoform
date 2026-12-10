@@ -33,6 +33,17 @@ const PALETTE_NETWORK = [
   { type: 'phone', name: 'Phone', color: '#6f7de6' },
   { type: 'house', name: 'House', color: '#7a86e0' }
 ]
+const PALETTE_SCENE = [
+  { type: 'warehouse', name: 'Warehouse', color: '#6673d9' },
+  { type: 'person', name: 'Person', color: '#5a68d2' },
+  { type: 'forklift', name: 'Forklift', color: '#7683e8' },
+  { type: 'truck', name: 'Truck', color: '#7180ee' },
+  { type: 'rack', name: 'Storage Rack', color: '#7d8bff' },
+  { type: 'pallet', name: 'Pallet', color: '#8c9bff' },
+  { type: 'boxes', name: 'Boxes', color: '#8290f2' },
+  { type: 'container', name: 'Container', color: '#6c7cff' },
+  { type: 'barrel', name: 'Barrel', color: '#7689f5' }
+]
 const PALETTE_SHAPES = [
   { type: 'floor', name: 'Floor', color: '#8c9bff' },
   { type: 'cube', name: 'Cube', color: '#6c7cff' },
@@ -45,8 +56,9 @@ const PALETTE_SHAPES = [
   { type: 'zone', name: 'Zone', color: '#6c7cff' },
   { type: 'text', name: 'Text Box', color: '#3c4a7a' }
 ]
-const PALETTE = [...PALETTE_NETWORK, ...PALETTE_SHAPES]
+const PALETTE = [...PALETTE_NETWORK, ...PALETTE_SCENE, ...PALETTE_SHAPES]
 const NETWORK_TYPES = new Set(PALETTE_NETWORK.map(p => p.type))
+const SCENE_TYPES = new Set(PALETTE_SCENE.map(p => p.type))
 const ANIMS: Anim[] = ['none', 'spin', 'pulse', 'slide']
 const model = useModelStore()
 const ui = useUiStore()
@@ -263,9 +275,9 @@ function onKey(e: KeyboardEvent) {
 
 function addAsset(type: string, x = 720, y = 420, src?: string, name?: string) {
   const def = PALETTE.find(p => p.type === type)
-  const size = type === 'image' ? 160 : type === 'zone' ? 360 : 120
+  const size = type === 'image' ? 160 : type === 'zone' ? 360 : type === 'warehouse' ? 240 : (type === 'container' || type === 'truck') ? 180 : 120
   const p = snapFor(x, y, size)
-  const item: Item = { id: uid(), type, name: name || def?.name || 'Image', x: p.x, y: p.y, size, rotation: 0, opacity: 1, color: def?.color || '#6c7cff', anim: 'none', duration: 2.4, src, notes: '', fields: [], label: type === 'text' ? 'Text' : type === 'zone' ? 'Zone' : (NETWORK_TYPES.has(type) ? (def?.name || '') : '') }
+  const item: Item = { id: uid(), type, name: name || def?.name || 'Image', x: p.x, y: p.y, size, rotation: 0, opacity: 1, color: def?.color || '#6c7cff', anim: 'none', duration: 2.4, src, notes: '', fields: [], label: type === 'text' ? 'Text' : type === 'zone' ? 'Zone' : ((NETWORK_TYPES.has(type) || SCENE_TYPES.has(type)) ? (def?.name || '') : '') }
   if (type === 'floor' || type === 'zone') items.value.unshift(item); else items.value.push(item)
   selectedId.value = item.id; selectedConnId.value = null; return item
 }
@@ -421,11 +433,11 @@ const worldStyle = computed(() => {
             <div class="flex items-center gap-3 rounded-lg border bg-secondary/40 px-3 py-2">
               <div class="w-10 h-10 flex-none">
                 <div v-if="selected.type === 'text'" class="w-full h-full grid place-items-center font-extrabold text-lg" :style="{ color: selected.color }">T</div>
-                <IsoAsset :radius="cornerRadius" v-else :type="selected.type" :color="effColor(selected)" :src="selected.src" :name="selected.name" />
+                <IsoAsset :radius="cornerRadius" v-else :type="selected.type" :color="effColor(selected)" :src="selected.src" :name="selected.name" :bw="selected.bw" :bs="selected.bs" />
               </div>
               <div class="min-w-0">
                 <div class="text-sm font-medium truncate">{{ selected.name }}</div>
-                <div class="text-[11px] text-muted-foreground">{{ NETWORK_TYPES.has(selected.type) ? 'Network' : selected.type === 'image' ? 'Image' : 'Shape' }}</div>
+                <div class="text-[11px] text-muted-foreground">{{ NETWORK_TYPES.has(selected.type) ? 'Network' : SCENE_TYPES.has(selected.type) ? 'Scene' : selected.type === 'image' ? 'Image' : 'Shape' }}</div>
               </div>
             </div>
           </div>
@@ -487,6 +499,20 @@ const worldStyle = computed(() => {
             <span class="text-sm">Follow camera</span>
             <Switch :model-value="!!selected.followCam" @update:model-value="(v: boolean) => selected!.followCam = v" />
           </div>
+          <template v-if="selected.type === 'zone'">
+            <div class="mb-3.5">
+              <Label>Border width — {{ selected.bw ?? 1.5 }}px</Label>
+              <Slider :model-value="[selected.bw ?? 1.5]" :min="0.5" :max="6" :step="0.5" @update:model-value="(v: any) => { if (v?.length) selected!.bw = v[0] }" />
+            </div>
+            <div class="mb-3.5">
+              <Label>Border style</Label>
+              <div class="grid grid-cols-3 gap-1 rounded-lg border p-1">
+                <Button size="sm" :variant="(selected.bs || 'dashed') === 'dashed' ? 'default' : 'ghost'" @click="selected.bs = 'dashed'">Dashed</Button>
+                <Button size="sm" :variant="selected.bs === 'solid' ? 'default' : 'ghost'" @click="selected.bs = 'solid'">Solid</Button>
+                <Button size="sm" :variant="selected.bs === 'dotted' ? 'default' : 'ghost'" @click="selected.bs = 'dotted'">Dotted</Button>
+              </div>
+            </div>
+          </template>
           <div class="grid grid-cols-2 gap-2">
             <Button size="sm" variant="outline" @click="moveLayer(1)">Bring fwd</Button>
             <Button size="sm" variant="outline" @click="moveLayer(-1)">Send back</Button>
@@ -516,7 +542,7 @@ const worldStyle = computed(() => {
             <div v-for="item in items" :key="item.id" class="flex items-center gap-2.5 rounded-lg px-2 py-1.5 cursor-pointer transition-colors" :class="item.id === selectedId ? 'bg-accent' : 'hover:bg-accent/60'" @click="selectedId = item.id; selectedConnId = null">
               <div class="w-[34px] h-[34px] flex-none">
                 <div v-if="item.type === 'text'" class="w-full h-full grid place-items-center font-extrabold" :style="{ color: item.color }">T</div>
-                <IsoAsset :radius="cornerRadius" v-else :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" />
+                <IsoAsset :radius="cornerRadius" v-else :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" :bw="item.bw" :bs="item.bs" />
               </div>
               <div class="flex-1 min-w-0">
                 <div class="text-[13px] font-medium truncate leading-tight">{{ item.label || item.name }}</div>
@@ -530,6 +556,13 @@ const worldStyle = computed(() => {
           <Label>Add component</Label>
           <div class="grid grid-cols-3 gap-1.5 mb-2">
             <div v-for="p in PALETTE_NETWORK" :key="p.type" draggable="true" @dragstart="onPaletteDrag($event, p.type)" @click="addAsset(p.type)"
+              class="rounded-lg border bg-secondary/40 p-1.5 text-center cursor-grab hover:border-primary transition-colors" :title="`Drag or click to add ${p.name}`">
+              <div class="h-10"><IsoAsset :radius="cornerRadius" :type="p.type" :color="p.color" /></div>
+              <div class="text-[10px] leading-tight mt-0.5 truncate">{{ p.name }}</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5 mb-2">
+            <div v-for="p in PALETTE_SCENE" :key="p.type" draggable="true" @dragstart="onPaletteDrag($event, p.type)" @click="addAsset(p.type)"
               class="rounded-lg border bg-secondary/40 p-1.5 text-center cursor-grab hover:border-primary transition-colors" :title="`Drag or click to add ${p.name}`">
               <div class="h-10"><IsoAsset :radius="cornerRadius" :type="p.type" :color="p.color" /></div>
               <div class="text-[10px] leading-tight mt-0.5 truncate">{{ p.name }}</div>
@@ -640,7 +673,7 @@ const worldStyle = computed(() => {
           @pointerdown="onItemDown($event, item)" @pointermove="onItemMove($event, item)" @pointerup="onItemUp">
           <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', borderRadius: cornerRadius + 'px', overflow: item.type === 'image' ? 'hidden' : 'visible', transform: `scaleX(${item.mirrored ? -1 : 1})`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none', filter: mono && item.type === 'image' ? 'grayscale(1) brightness(1.25)' : 'none' }">
             <div v-if="item.type === 'text'" :style="{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', textAlign: 'center', fontWeight: 700, lineHeight: 1.25, color: effColor(item), fontSize: Math.max(12, item.size / 7) + 'px', padding: '8px' }">{{ item.label || 'Text' }}</div>
-            <IsoAsset :radius="cornerRadius" v-else :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" />
+            <IsoAsset :radius="cornerRadius" v-else :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" :bw="item.bw" :bs="item.bs" />
           </div>
           <svg v-if="(item.id === selectedId || item.id === connectSource) && item.type !== 'image' && item.type !== 'text'" viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible">
             <polygon points="50,48.5 103,75 50,101.5 -3,75" fill="none" :stroke="item.id === connectSource ? 'var(--accent2)' : 'var(--brand)'" :stroke-width="item.id === connectSource ? 2.5 : 2" :stroke-dasharray="item.id === connectSource ? 'none' : '6 4'" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
@@ -704,6 +737,20 @@ const worldStyle = computed(() => {
           <span class="text-sm">Follow camera</span>
           <Switch :model-value="!!ctxItem.followCam" @update:model-value="(v: boolean) => ctxItem!.followCam = v" />
         </div>
+        <template v-if="ctxItem.type === 'zone'">
+          <div class="mb-3">
+            <Label>Border width — {{ ctxItem.bw ?? 1.5 }}px</Label>
+            <Slider :model-value="[ctxItem.bw ?? 1.5]" :min="0.5" :max="6" :step="0.5" @update:model-value="(v: any) => { if (v?.length) ctxItem!.bw = v[0] }" />
+          </div>
+          <div class="mb-3">
+            <Label>Border style</Label>
+            <div class="grid grid-cols-3 gap-1 rounded-lg border p-1">
+              <Button size="sm" :variant="(ctxItem.bs || 'dashed') === 'dashed' ? 'default' : 'ghost'" @click="ctxItem.bs = 'dashed'">Dashed</Button>
+              <Button size="sm" :variant="ctxItem.bs === 'solid' ? 'default' : 'ghost'" @click="ctxItem.bs = 'solid'">Solid</Button>
+              <Button size="sm" :variant="ctxItem.bs === 'dotted' ? 'default' : 'ghost'" @click="ctxItem.bs = 'dotted'">Dotted</Button>
+            </div>
+          </div>
+        </template>
         <Separator class="my-3" />
         <div class="grid grid-cols-2 gap-2">
           <Button size="sm" variant="outline" @click="selectedId = ctxItem.id; moveLayer(1)">Bring fwd</Button>
