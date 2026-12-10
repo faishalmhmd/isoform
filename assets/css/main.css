@@ -82,3 +82,6 @@
 @keyframes iso-flow { to { stroke-dashoffset: -48; } }
 .flow-line { animation: iso-flow 1.6s linear infinite; }
 .paused .flow-line { animation-play-state: paused; }
+
+/* ground items follow the camera-orbit projection around their anchor */
+.orbit-ground-item { transform-origin: 50% 75%; }

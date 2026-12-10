@@ -109,16 +109,15 @@ function connEnds(c: Connector) {
   const a = items.value.find(i => i.id === c.from), b = items.value.find(i => i.id === c.to)
   return a && b ? { p: anchorOf(a), q: anchorOf(b) } : null
 }
-// Camera rotation in 4 x 90-degree steps around the CURRENT VIEW CENTRE,
-// snapped to the grid lattice so the discrete transform stays exact (no
-// re-snap, no drift — 4 clicks return every item precisely to its start) and
-// the scene stays framed in front of the user, like Isoflow. The animation
-// mimics the reference video: the whole world layer turns as ONE flat image
-// (labels tilt too) with a slight scale/opacity dip, the exact rotated scene
-// is swapped in at the turnaround, and it swings back from the other side.
-const CAM_DIRS = ['South', 'East', 'North', 'West']
-const camAnimating = ref(false)
-const worldEl = ref<HTMLElement | null>(null)
+// Camera rotation: the camera ANGLE itself is animated. theta sweeps
+// continuously from 0 to -/+90 degrees and every frame each item's anchor is
+// placed by the true orbit projection M(t) = D * Rot(t) * D^-1 (D = diag(2,1)).
+// The ground (grid layer, scene floor, floor/zone items) is transformed by the
+// same matrix, so the whole world turns coherently. Device sprites are never
+// sheared (that read as "stretching") — they ride the orbit as upright
+// billboards and mirror once at the halfway angle, like 2D iso games do.
+// Rotation is around the current view centre snapped to the lattice, and the
+// end state uses the exact discrete transform: no drift over 4 clicks.
 function rotateCamera(step: 1 | -1) {
   if (!items.value.length || camAnimating.value) return
   camDir.value = (camDir.value + step + 4) % 4
@@ -126,28 +125,43 @@ function rotateCamera(step: 1 | -1) {
   const viewCx = wrap ? (wrap.scrollLeft + wrap.clientWidth / 2) / zoom.value : 810
   const viewCy = wrap ? (wrap.scrollTop + wrap.clientHeight / 2) / zoom.value : 495
   const C = snapPos(viewCx, viewCy)
-  // Exact end positions via the discrete transform around the lattice centre.
   const finals = items.value.map(item => {
     const a = anchorOf(item)
     const dx = a.x - C.x, dy = a.y - C.y
     return { item, x: (step === 1 ? C.x + 2 * dy : C.x - 2 * dy) - item.size / 2, y: (step === 1 ? C.y - dx / 2 : C.y + dx / 2) - item.size * .75 }
   })
-  const applyFinals = () => {
-    for (const f of finals) { f.item.x = f.x; f.item.y = f.y; f.item.mirrored = !f.item.mirrored }
+  const applyPositions = () => {
+    for (const f of finals) { f.item.x = f.x; f.item.y = f.y }
     items.value.sort((a, b) => (a.y + a.size / 2) - (b.y + b.size / 2))
   }
-  const el = worldEl.value
-  if (!el) { applyFinals(); return }
+  const world = worldEl.value
+  if (!world) { applyPositions(); for (const f of finals) f.item.mirrored = !f.item.mirrored; return }
+  const starts = items.value.map(item => anchorOf(item))
+  const ground = Array.from(world.querySelectorAll<HTMLElement>('.orbit-ground, .orbit-ground-item'))
+  for (const el of ground) if (el.classList.contains('orbit-ground')) el.style.transformOrigin = `${C.x}px ${C.y}px`
   camAnimating.value = true
-  // Measured from the reference video frame by frame: the flat image leans
-  // ~28 degrees one way, the rotated scene swaps in AT the peak (same tilt,
-  // same side — no mirror jump, no fade, no scale), then it leans back to 0.
-  // Total ~240ms.
-  gsap.set(el, { transformOrigin: `${C.x}px ${C.y}px` })
-  gsap.timeline({ onComplete: () => { camAnimating.value = false; gsap.set(el, { clearProps: 'transform' }) } })
-    .to(el, { rotation: -step * 28, duration: 0.11, ease: 'power2.out' })
-    .add(() => applyFinals())
-    .to(el, { rotation: 0, duration: 0.13, ease: 'power2.inOut' })
+  const o = { deg: 0 }
+  let mirrored = false
+  gsap.to(o, {
+    deg: -step * 90, duration: 0.45, ease: 'power2.inOut',
+    onUpdate: () => {
+      const t = o.deg * Math.PI / 180, cos = Math.cos(t), sin = Math.sin(t)
+      const a = cos, b = sin / 2, c = -2 * sin, d = cos
+      items.value.forEach((item, idx) => {
+        const s = starts[idx], dx = s.x - C.x, dy = s.y - C.y
+        const nx = C.x + a * dx + c * dy, ny = C.y + b * dx + d * dy
+        item.x = nx - item.size / 2; item.y = ny - item.size * .75
+      })
+      const m = `matrix(${a}, ${b}, ${c}, ${d}, 0, 0)`
+      for (const el of ground) el.style.transform = m
+      if (!mirrored && Math.abs(o.deg) >= 45) { mirrored = true; for (const it of items.value) it.mirrored = !it.mirrored }
+    },
+    onComplete: () => {
+      applyPositions()
+      for (const el of ground) el.style.transform = ''
+      camAnimating.value = false
+    }
+  })
 }
 // One right-button gesture for the whole stage, decided on release:
 // - press + move (>6px) = pan the camera, even when the press starts on an
@@ -593,8 +607,9 @@ const worldStyle = computed(() => {
         <div v-if="!items.length" style="position:absolute;inset:0;display:grid;place-items:center;color:var(--muted2);text-align:center;pointer-events:none">
           <div><div style="font-size:20px;color:var(--text);font-weight:700;margin-bottom:6px">Empty view</div>Add components from the left panel, or drop an image file here.</div>
         </div>
-        <div ref="worldEl" :style="{ position: 'absolute', inset: '0', ...worldStyle }" @click.self="clearSelection()">
-        <svg v-if="sceneFloor" width="1600" height="1000" style="position:absolute;inset:0;pointer-events:none">
+        <div ref="worldEl" :style="{ position: 'absolute', inset: '0' }" @click.self="clearSelection()">
+        <div ref="gridEl" :style="{ position: 'absolute', inset: '0', pointerEvents: 'none', ...worldStyle }" />
+        <svg v-if="sceneFloor" class="orbit-ground" width="1600" height="1000" style="position:absolute;inset:0;pointer-events:none">
           <polygon points="800,290 1280,530 800,770 320,530" :fill="hexA(floorColor, .55)" :stroke="hexA(gridColor, .5)" stroke-width="2" />
           <polygon points="320,530 800,770 1280,530 1280,548 800,788 320,548" :fill="hexA(floorColor, .85)" />
         </svg>
@@ -612,7 +627,7 @@ const worldStyle = computed(() => {
         <template v-for="c in connectors" :key="'lbl-' + c.id">
           <div v-if="c.label && connBend(c)" :style="{ position: 'absolute', left: connBend(c)!.x + 'px', top: connBend(c)!.y + 'px', transform: 'translate(-50%,-50%)', background: '#fff', color: '#1c2333', border: '1px solid #d7dde8', borderRadius: '999px', padding: '1px 8px', fontSize: '10.5px', fontWeight: 600, whiteSpace: 'nowrap', pointerEvents: 'none', zIndex: 3, boxShadow: '0 1px 4px rgba(20,26,43,.18)' }">{{ c.label }}</div>
         </template>
-        <div v-for="item in items" :key="item.id" data-item :data-item-id="item.id"
+        <div v-for="item in items" :key="item.id" data-item :data-item-id="item.id" :class="(item.type === 'floor' || item.type === 'zone') ? 'orbit-ground-item' : ''"
           :style="{ position: 'absolute', left: item.x + 'px', top: item.y + 'px', width: item.size + 'px', height: item.size + 'px', opacity: item.opacity, zIndex: (item.type === 'floor' || item.type === 'zone') ? 0 : 2, cursor: mode === 'connect' ? 'crosshair' : 'grab', outline: (item.type === 'image' || item.type === 'text') ? (item.id === connectSource ? '3px solid var(--accent2)' : item.id === selectedId ? '2px dashed var(--brand)' : 'none') : 'none', outlineOffset: '4px', borderRadius: cornerRadius + 'px', touchAction: 'none' }"
           @pointerdown="onItemDown($event, item)" @pointermove="onItemMove($event, item)" @pointerup="onItemUp">
           <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', borderRadius: cornerRadius + 'px', overflow: item.type === 'image' ? 'hidden' : 'visible', transform: `scaleX(${item.mirrored ? -1 : 1})`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none', filter: mono && item.type === 'image' ? 'grayscale(1) brightness(1.25)' : 'none' }">
