@@ -139,12 +139,15 @@ function rotateCamera(step: 1 | -1) {
   const el = worldEl.value
   if (!el) { applyFinals(); return }
   camAnimating.value = true
+  // Measured from the reference video frame by frame: the flat image leans
+  // ~28 degrees one way, the rotated scene swaps in AT the peak (same tilt,
+  // same side — no mirror jump, no fade, no scale), then it leans back to 0.
+  // Total ~240ms.
   gsap.set(el, { transformOrigin: `${C.x}px ${C.y}px` })
-  gsap.timeline({ onComplete: () => { camAnimating.value = false; gsap.set(el, { clearProps: 'transform,opacity' }) } })
-    .to(el, { rotation: -step * 30, scale: 0.97, opacity: 0.25, duration: 0.17, ease: 'power2.out' })
+  gsap.timeline({ onComplete: () => { camAnimating.value = false; gsap.set(el, { clearProps: 'transform' }) } })
+    .to(el, { rotation: -step * 28, duration: 0.11, ease: 'power2.out' })
     .add(() => applyFinals())
-    .set(el, { rotation: step * 30 })
-    .to(el, { rotation: 0, scale: 1, opacity: 1, duration: 0.22, ease: 'power3.out' })
+    .to(el, { rotation: 0, duration: 0.13, ease: 'power2.inOut' })
 }
 // One right-button gesture for the whole stage, decided on release:
 // - press + move (>6px) = pan the camera, even when the press starts on an
