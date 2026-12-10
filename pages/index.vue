@@ -147,28 +147,42 @@ function connEnds(c: Connector) {
 const playing = ref(true)
 const showGrid = ref(true)
 const zoom = ref(1)
-// Camera rotation in 4 x 90-degree steps. It rotates each item's base-centre
-// around the centre of the items' bounding box (not a fixed canvas point, which
-// threw distant items across the scene), then re-snaps to the grid with the
-// size-parity rule, mirrors the sprite and re-sorts layers by depth.
+// Camera rotation in 4 x 90-degree steps around a FIXED centre that sits on
+// the grid lattice — (810,495), the lattice point nearest the stage centre —
+// so rotation is exact: no re-snap, and 4 clicks return every item precisely
+// to its start (the old bbox-centre + re-snap version drifted a little more
+// on every click). The move is animated by interpolating each item's
+// ground-plane (u,v) coordinates; the final frame uses the exact discrete
+// transform, then mirrors sprites and re-sorts layers by depth.
+const CAM_CENTRE = { x: 810, y: 495 }
 const camDir = ref(0)
 const CAM_DIRS = ['South', 'East', 'North', 'West']
+const camAnimating = ref(false)
 function rotateCamera(step: 1 | -1) {
-  if (!items.value.length) return
+  if (!items.value.length || camAnimating.value) return
   camDir.value = (camDir.value + step + 4) % 4
-  const anchors = items.value.map(anchorOf)
-  const cx = (Math.min(...anchors.map(a => a.x)) + Math.max(...anchors.map(a => a.x))) / 2
-  const cy = (Math.min(...anchors.map(a => a.y)) + Math.max(...anchors.map(a => a.y))) / 2
-  for (const item of items.value) {
+  const starts = items.value.map(item => {
     const a = anchorOf(item)
-    const dx = a.x - cx, dy = a.y - cy
-    const nx = step === 1 ? cx + 2 * dy : cx - 2 * dy
-    const ny = step === 1 ? cy - dx / 2 : cy + dx / 2
-    item.x = nx - item.size / 2; item.y = ny - item.size * 0.75
-    snapItem(item)
-    item.mirrored = !item.mirrored
+    const dx = a.x - CAM_CENTRE.x, dy = a.y - CAM_CENTRE.y
+    return { item, u: (dx / 30 + dy / 15) / 2, v: (dy / 15 - dx / 30) / 2, ex: step === 1 ? CAM_CENTRE.x + 2 * dy : CAM_CENTRE.x - 2 * dy, ey: step === 1 ? CAM_CENTRE.y - dx / 2 : CAM_CENTRE.y + dx / 2 }
+  })
+  camAnimating.value = true
+  const DURATION = 420, t0 = performance.now()
+  const tick = (now: number) => {
+    const raw = Math.min(1, (now - t0) / DURATION)
+    const t = raw < .5 ? 4 * raw ** 3 : 1 - ((-2 * raw + 2) ** 3) / 2
+    const th = step * -Math.PI / 2 * t, cos = Math.cos(th), sin = Math.sin(th)
+    for (const s of starts) {
+      const ru = s.u * cos - s.v * sin, rv = s.u * sin + s.v * cos
+      s.item.x = CAM_CENTRE.x + 30 * (ru - rv) - s.item.size / 2
+      s.item.y = CAM_CENTRE.y + 15 * (ru + rv) - s.item.size * .75
+    }
+    if (raw < 1) { requestAnimationFrame(tick); return }
+    for (const s of starts) { s.item.x = s.ex - s.item.size / 2; s.item.y = s.ey - s.item.size * .75; s.item.mirrored = !s.item.mirrored }
+    items.value.sort((a, b) => (a.y + a.size / 2) - (b.y + b.size / 2))
+    camAnimating.value = false
   }
-  items.value.sort((a, b) => (a.y + a.size / 2) - (b.y + b.size / 2))
+  requestAnimationFrame(tick)
 }
 const bgColor = ref('#eceff4')
 const gridColor = ref('#aebdd6')
@@ -267,7 +281,7 @@ function onDrop(e: DragEvent) {
 // move items on canvas — delta-based, so dragging still tracks the pointer when the camera is angled/tilted
 let drag: { id: string, startClientX: number, startClientY: number, startX: number, startY: number } | null = null
 function onItemDown(e: PointerEvent, item: Item) {
-  if (e.button === 2) return
+  if (e.button === 2 || camAnimating.value) return
   ctx.value = null
   selectedId.value = item.id; selectedConnId.value = null
   if (mode.value === 'connect') {
@@ -290,18 +304,17 @@ function onItemMove(e: PointerEvent, item: Item) {
 }
 function onItemUp() { drag = null }
 
-// direct manipulation with the cursor: corner handle resizes, top handle rotates
-let manip: { mode: 'resize' | 'rotate', id: string, left: number, top: number, cx: number, cy: number } | null = null
-function onHandleDown(e: PointerEvent, item: Item, mode: 'resize' | 'rotate') {
+// direct manipulation with the cursor: corner handle resizes
+let manip: { id: string, left: number } | null = null
+function onHandleDown(e: PointerEvent, item: Item) {
   e.stopPropagation(); selectedId.value = item.id
   const rect = (e.currentTarget as HTMLElement).closest('[data-item]')!.getBoundingClientRect()
-  manip = { mode, id: item.id, left: rect.left, top: rect.top, cx: rect.left + rect.width / 2, cy: rect.top + rect.height / 2 }
+  manip = { id: item.id, left: rect.left }
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
 }
 function onHandleMove(e: PointerEvent, item: Item) {
   if (!manip || manip.id !== item.id) return
-  if (manip.mode === 'resize') { item.size = Math.max(20, Math.min(800, Math.round((e.clientX - manip.left) / zoom.value))); snapSize(item); snapItem(item) }
-  else item.rotation = Math.round(Math.atan2(e.clientY - manip.cy, e.clientX - manip.cx) * 180 / Math.PI + 90)
+  item.size = Math.max(20, Math.min(800, Math.round((e.clientX - manip.left) / zoom.value))); snapSize(item); snapItem(item)
 }
 function onHandleUp() { manip = null }
 
@@ -418,10 +431,6 @@ const gridStyle = computed(() => {
           <div class="mb-3.5">
             <Label>Size — {{ selected.size }}px</Label>
             <Slider :model-value="[selected.size]" :min="GRID_TYPES.has(selected.type) ? 60 : 20" :max="800" :step="GRID_TYPES.has(selected.type) ? 60 : 1" @update:model-value="(v: any) => { if (v?.length) { selected!.size = v[0]; onSizeChanged(selected!) } }" />
-          </div>
-          <div class="mb-3.5">
-            <Label>Rotation — {{ selected.rotation }}°</Label>
-            <Slider :model-value="[selected.rotation]" :min="-180" :max="180" :step="1" @update:model-value="(v: any) => { if (v?.length) selected!.rotation = v[0] }" />
           </div>
           <div class="mb-3.5">
             <Label>Opacity — {{ selected.opacity }}</Label>
@@ -589,18 +598,15 @@ const gridStyle = computed(() => {
         <div v-for="item in items" :key="item.id" data-item
           :style="{ position: 'absolute', left: item.x + 'px', top: item.y + 'px', width: item.size + 'px', height: item.size + 'px', opacity: item.opacity, cursor: mode === 'connect' ? 'crosshair' : 'grab', outline: item.id === connectSource ? '3px solid var(--accent2)' : item.id === selectedId ? '2px dashed var(--brand)' : 'none', outlineOffset: '4px', borderRadius: '6px', touchAction: 'none' }"
           @pointerdown="onItemDown($event, item)" @pointermove="onItemMove($event, item)" @pointerup="onItemUp" @contextmenu="onItemContext($event, item)">
-          <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', transform: `scaleX(${item.mirrored ? -1 : 1}) rotate(${item.rotation}deg)`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none', filter: mono && item.type === 'image' ? 'grayscale(1) brightness(1.25)' : 'none' }">
+          <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', transform: `scaleX(${item.mirrored ? -1 : 1})`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none', filter: mono && item.type === 'image' ? 'grayscale(1) brightness(1.25)' : 'none' }">
             <div v-if="item.type === 'text'" :style="{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', textAlign: 'center', fontWeight: 700, lineHeight: 1.25, color: effColor(item), fontSize: Math.max(12, item.size / 7) + 'px', padding: '8px' }">{{ item.label || 'Text' }}</div>
             <IsoAsset v-else :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" />
           </div>
           <div v-if="item.type === 'zone' && item.label" :style="{ position: 'absolute', left: '27%', top: '56%', transform: 'translate(-50%,-50%) rotate(-26.57deg)', background: '#191922', color: '#fff', fontSize: '11px', fontWeight: 600, padding: '2px 9px', borderRadius: '3px', whiteSpace: 'nowrap', pointerEvents: 'none', maxWidth: '90%', overflow: 'hidden', textOverflow: 'ellipsis' }">{{ item.label }}</div>
           <div v-if="item.label && item.type !== 'text' && item.type !== 'zone' && item.id !== selectedId" :style="{ position: 'absolute', left: '50%', bottom: 'calc(100% + 7px)', transform: 'translateX(-50%)', background: '#fff', color: '#1c2333', border: '1px solid #d7dde8', borderRadius: '999px', padding: '2px 9px', fontSize: '11.5px', fontWeight: 600, whiteSpace: 'nowrap', pointerEvents: 'none', boxShadow: '0 1px 4px rgba(20,26,43,.18)', maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis' }">{{ item.label }}</div>
           <template v-if="item.id === selectedId && mode === 'move'">
-            <div style="position:absolute;left:50%;top:-26px;width:1px;height:18px;background:var(--brand);transform:translateX(-50%);pointer-events:none" />
-            <div title="Drag to rotate" :style="{ position: 'absolute', left: '50%', top: '-38px', width: '15px', height: '15px', marginLeft: '-8px', borderRadius: '50%', background: 'var(--panel)', border: '2px solid var(--brand)', cursor: 'grab', touchAction: 'none', zIndex: 5 }"
-              @pointerdown.stop="onHandleDown($event, item, 'rotate')" @pointermove.stop="onHandleMove($event, item)" @pointerup.stop="onHandleUp" />
             <div title="Drag to resize" :style="{ position: 'absolute', right: '-9px', bottom: '-9px', width: '16px', height: '16px', borderRadius: '4px', background: 'var(--panel)', border: '2px solid var(--brand)', cursor: 'nwse-resize', touchAction: 'none', zIndex: 5 }"
-              @pointerdown.stop="onHandleDown($event, item, 'resize')" @pointermove.stop="onHandleMove($event, item)" @pointerup.stop="onHandleUp" />
+              @pointerdown.stop="onHandleDown($event, item)" @pointermove.stop="onHandleMove($event, item)" @pointerup.stop="onHandleUp" />
           </template>
         </div>
         </div>
@@ -633,10 +639,6 @@ const gridStyle = computed(() => {
         <div class="mb-3">
           <Label>Size — {{ ctxItem.size }}px</Label>
           <Slider :model-value="[ctxItem.size]" :min="GRID_TYPES.has(ctxItem.type) ? 60 : 20" :max="800" :step="GRID_TYPES.has(ctxItem.type) ? 60 : 1" @update:model-value="(v: any) => { if (v?.length) { ctxItem!.size = v[0]; onSizeChanged(ctxItem!) } }" />
-        </div>
-        <div class="mb-3">
-          <Label>Rotation — {{ ctxItem.rotation }}°</Label>
-          <Slider :model-value="[ctxItem.rotation]" :min="-180" :max="180" :step="1" @update:model-value="(v: any) => { if (v?.length) ctxItem!.rotation = v[0] }" />
         </div>
         <div class="mb-3">
           <Label>Opacity — {{ ctxItem.opacity }}</Label>
