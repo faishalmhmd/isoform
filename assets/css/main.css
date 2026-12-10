@@ -1,23 +1,78 @@
-:root{
-  --bg:#0f1117; --panel:#171a23; --panel2:#1e222f; --line:#2a2f42;
-  --text:#eef0f7; --muted:#9aa1b5; --accent:#6c7cff; --accent2:#22c7a9;
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Isoform is a dark app: the shadcn tokens below are the dark palette, on :root. */
+:root {
+  --radius: 0.625rem;
+  --background: oklch(0.16 0.012 272);
+  --foreground: oklch(0.95 0.006 272);
+  --card: oklch(0.20 0.014 272);
+  --card-foreground: oklch(0.95 0.006 272);
+  --popover: oklch(0.21 0.015 272);
+  --popover-foreground: oklch(0.95 0.006 272);
+  --primary: oklch(0.62 0.19 275);
+  --primary-foreground: oklch(0.98 0.005 275);
+  --secondary: oklch(0.25 0.016 272);
+  --secondary-foreground: oklch(0.95 0.006 272);
+  --muted: oklch(0.25 0.016 272);
+  --muted-foreground: oklch(0.70 0.02 272);
+  --accent: oklch(0.25 0.016 272);
+  --accent-foreground: oklch(0.95 0.006 272);
+  --destructive: oklch(0.62 0.22 20);
+  --border: oklch(0.30 0.02 272);
+  --input: oklch(0.30 0.02 272);
+  --ring: oklch(0.62 0.19 275);
+  --sidebar: oklch(0.19 0.014 272);
+  --sidebar-foreground: oklch(0.95 0.006 272);
+  --sidebar-border: oklch(0.30 0.02 272);
+  /* legacy app vars still used inside the canvas stage */
+  --panel: #171a23; --panel2: #1e222f; --line: #2a2f42;
+  --text: #eef0f7; --muted2: #9aa1b5; --accent2: #22c7a9; --brand: #6c7cff;
 }
-*{box-sizing:border-box}
-html,body,#__nuxt{height:100%;margin:0}
-body{background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 11px;cursor:pointer}
-button:hover{border-color:var(--accent)}
-button.active{background:var(--accent);border-color:var(--accent);color:#fff}
-button.danger:hover{border-color:#ff5d6c;color:#ff8a94}
-input,select{font:inherit;color:var(--text);background:#12151d;border:1px solid var(--line);border-radius:8px;padding:6px 8px;width:100%}
-input[type=color]{padding:2px;height:34px}
-input[type=range]{padding:0}
-label{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);display:block;margin-bottom:5px}
-::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#2c3247;border-radius:8px}
-@keyframes iso-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
-@keyframes iso-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
-@keyframes iso-slide{0%,100%{transform:translateX(0)}50%{transform:translateX(18px)}}
-.anim-spin{animation:iso-spin var(--dur,5s) linear infinite}
-.anim-pulse{animation:iso-pulse var(--dur,1.8s) ease-in-out infinite}
-.anim-slide{animation:iso-slide var(--dur,2.2s) ease-in-out infinite}
-.paused .anim-spin,.paused .anim-pulse,.paused .anim-slide{animation-play-state:paused}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+}
+
+@layer base {
+  * { @apply border-border; box-sizing: border-box; }
+  html, body, #__nuxt { height: 100%; margin: 0; }
+  body { @apply bg-background text-foreground; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: #2c3247; border-radius: 8px; }
+}
+
+/* canvas animations */
+@keyframes iso-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes iso-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+@keyframes iso-slide { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(18px); } }
+.anim-spin { animation: iso-spin var(--dur, 5s) linear infinite; }
+.anim-pulse { animation: iso-pulse var(--dur, 1.8s) ease-in-out infinite; }
+.anim-slide { animation: iso-slide var(--dur, 2.2s) ease-in-out infinite; }
+.paused .anim-spin, .paused .anim-pulse, .paused .anim-slide { animation-play-state: paused; }

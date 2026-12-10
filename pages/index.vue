@@ -1,5 +1,11 @@
 <script setup lang="ts">
 import { toPng } from 'html-to-image'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Slider } from '@/components/ui/slider'
+import { Switch } from '@/components/ui/switch'
+import { Separator } from '@/components/ui/separator'
 
 type Anim = 'none' | 'spin' | 'pulse' | 'slide'
 interface Item { id: string, type: string, name: string, x: number, y: number, size: number, rotation: number, opacity: number, color: string, anim: Anim, duration: number, src?: string, mirrored?: boolean, label?: string }
@@ -28,7 +34,6 @@ const PALETTE_SHAPES = [
   { type: 'pyramid', name: 'Pyramid', color: '#ff6b81' },
   { type: 'cylinder', name: 'Cylinder', color: '#9b6bff' },
   { type: 'cone', name: 'Cone', color: '#ff8a3d' },
-  { type: 'sphere', name: 'Sphere', color: '#37b6ff' },
   { type: 'stairs', name: 'Stairs', color: '#7ac74f' },
   { type: 'text', name: 'Text Box', color: '#eef0f7' }
 ]
@@ -48,7 +53,20 @@ function snapPos(x: number, y: number) {
 }
 const GRID_TYPES = new Set([...PALETTE_NETWORK.map(p => p.type), ...PALETTE_SHAPES.map(p => p.type)])
 function snapSize(item: Item) { if (GRID_TYPES.has(item.type)) item.size = Math.max(60, Math.round(item.size / 60) * 60) }
-function snapItem(item: Item) { const p = snapPos(item.x, item.y); item.x = p.x; item.y = p.y }
+// The drawn grid's vertices sit on the coset where (x/30 + y/15) is ODD and its cell
+// centres where it is EVEN. An item's base diamond is centred on a vertex when its
+// size is an even multiple of 60 and on a cell centre when odd — so the snap target
+// flips with size parity. Without this, items land half a cell off the drawn lines.
+function snapFor(x: number, y: number, size: number) {
+  const p = snapPos(x, y)
+  const k = Math.max(1, Math.round(size / 60))
+  const needOdd = k % 2 === 0
+  const sum = Math.round(p.x / 30 + p.y / 15)
+  if (((sum % 2) + 2) % 2 === 1 !== needOdd) p.x += 30
+  return p
+}
+function snapItem(item: Item) { const p = snapFor(item.x, item.y, item.size); item.x = p.x; item.y = p.y }
+function onSizeChanged(item: Item) { snapSize(item); snapItem(item) }
 
 function sample(): { items: Item[], connectors: Connector[] } {
   const mk = (type: string, name: string, x: number, y: number, size: number, color: string, label = ''): Item =>
@@ -89,6 +107,13 @@ function connPath(c: Connector) {
   const bendX = p.x + (dx / 60 + dy / 30) / 2 * 60, bendY = p.y + (dx / 60 + dy / 30) / 2 * 30
   return `M ${p.x} ${p.y} L ${bendX} ${bendY} L ${q.x} ${q.y}`
 }
+// right-click adjust menu (item or connector) — replaces the sidebar inspector
+const ctx = ref<{ kind: 'item' | 'conn', id: string, x: number, y: number } | null>(null)
+const ctxItem = computed(() => ctx.value?.kind === 'item' ? items.value.find(i => i.id === ctx.value!.id) || null : null)
+const ctxConn = computed(() => ctx.value?.kind === 'conn' ? connectors.value.find(c => c.id === ctx.value!.id) || null : null)
+function onItemContext(e: MouseEvent, item: Item) { e.preventDefault(); selectedId.value = item.id; selectedConnId.value = null; ctx.value = { kind: 'item', id: item.id, x: e.clientX, y: e.clientY } }
+const ctxStyle = computed(() => ctx.value ? { left: Math.max(4, Math.min(ctx.value.x, window.innerWidth - 284)) + 'px', top: Math.max(4, Math.min(ctx.value.y, window.innerHeight - 580)) + 'px' } : {})
+function onConnContext(e: MouseEvent, c: Connector) { e.preventDefault(); selectedConnId.value = c.id; selectedId.value = null; ctx.value = { kind: 'conn', id: c.id, x: e.clientX, y: e.clientY } }
 function connEnds(c: Connector) {
   const a = items.value.find(i => i.id === c.from), b = items.value.find(i => i.id === c.to)
   return a && b ? { p: anchorOf(a), q: anchorOf(b) } : null
@@ -96,9 +121,29 @@ function connEnds(c: Connector) {
 const playing = ref(true)
 const showGrid = ref(true)
 const zoom = ref(1)
-// Fixed isometric view, like Isoflow: the camera never rotates, so nothing ever
-// jumps around. An individual item can be flipped (mirrored) from the inspector
-// when it needs to face the other way.
+// Camera rotation in 4 x 90-degree steps. It rotates each item's base-centre
+// around the centre of the items' bounding box (not a fixed canvas point, which
+// threw distant items across the scene), then re-snaps to the grid with the
+// size-parity rule, mirrors the sprite and re-sorts layers by depth.
+const camDir = ref(0)
+const CAM_DIRS = ['South', 'East', 'North', 'West']
+function rotateCamera(step: 1 | -1) {
+  if (!items.value.length) return
+  camDir.value = (camDir.value + step + 4) % 4
+  const anchors = items.value.map(anchorOf)
+  const cx = (Math.min(...anchors.map(a => a.x)) + Math.max(...anchors.map(a => a.x))) / 2
+  const cy = (Math.min(...anchors.map(a => a.y)) + Math.max(...anchors.map(a => a.y))) / 2
+  for (const item of items.value) {
+    const a = anchorOf(item)
+    const dx = a.x - cx, dy = a.y - cy
+    const nx = step === 1 ? cx + 2 * dy : cx - 2 * dy
+    const ny = step === 1 ? cy - dx / 2 : cy + dx / 2
+    item.x = nx - item.size / 2; item.y = ny - item.size * 0.75
+    snapItem(item)
+    item.mirrored = !item.mirrored
+  }
+  items.value.sort((a, b) => (a.y + a.size / 2) - (b.y + b.size / 2))
+}
 const bgColor = ref('#12151d')
 const gridColor = ref('#8c9bff')
 const sceneFloor = ref(false)
@@ -148,15 +193,16 @@ watch([items, connectors], () => { try { localStorage.setItem('isoform-scene-v2'
 
 function onKey(e: KeyboardEvent) {
   const inField = /INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement)?.tagName || '')
-  if (e.key === 'Escape') { connectSource.value = null; selectedConnId.value = null }
+  if (e.key === 'Escape') { connectSource.value = null; selectedConnId.value = null; ctx.value = null }
   if ((e.key === 'Delete' || e.key === 'Backspace') && !inField) { if (selectedConn.value) removeSelectedConn(); else removeSelected() }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && selected.value) { e.preventDefault(); duplicateSelected() }
 }
 
 function addAsset(type: string, x = 720, y = 420, src?: string, name?: string) {
   const def = PALETTE.find(p => p.type === type)
-  const p = snapPos(x, y)
-  const item: Item = { id: uid(), type, name: name || def?.name || 'Image', x: p.x, y: p.y, size: type === 'image' ? 160 : 120, rotation: 0, opacity: 1, color: def?.color || '#6c7cff', anim: 'none', duration: 2.4, src, label: type === 'text' ? 'Text' : (NETWORK_TYPES.has(type) ? (def?.name || '') : '') }
+  const size = type === 'image' ? 160 : 120
+  const p = snapFor(x, y, size)
+  const item: Item = { id: uid(), type, name: name || def?.name || 'Image', x: p.x, y: p.y, size, rotation: 0, opacity: 1, color: def?.color || '#6c7cff', anim: 'none', duration: 2.4, src, label: type === 'text' ? 'Text' : (NETWORK_TYPES.has(type) ? (def?.name || '') : '') }
   if (type === 'floor') items.value.unshift(item); else items.value.push(item)
   selectedId.value = item.id; selectedConnId.value = null; return item
 }
@@ -185,6 +231,8 @@ function onDrop(e: DragEvent) {
 // move items on canvas — delta-based, so dragging still tracks the pointer when the camera is angled/tilted
 let drag: { id: string, startClientX: number, startClientY: number, startX: number, startY: number } | null = null
 function onItemDown(e: PointerEvent, item: Item) {
+  if (e.button === 2) return
+  ctx.value = null
   selectedId.value = item.id; selectedConnId.value = null
   if (mode.value === 'connect') {
     if (item.type === 'floor' || item.type === 'text') return
@@ -201,7 +249,7 @@ function onItemDown(e: PointerEvent, item: Item) {
 }
 function onItemMove(e: PointerEvent, item: Item) {
   if (!drag || drag.id !== item.id) return
-  const p = snapPos(drag.startX + (e.clientX - drag.startClientX) / zoom.value, drag.startY + (e.clientY - drag.startClientY) / zoom.value)
+  const p = snapFor(drag.startX + (e.clientX - drag.startClientX) / zoom.value, drag.startY + (e.clientY - drag.startClientY) / zoom.value, item.size)
   item.x = p.x; item.y = p.y
 }
 function onItemUp() { drag = null }
@@ -216,14 +264,14 @@ function onHandleDown(e: PointerEvent, item: Item, mode: 'resize' | 'rotate') {
 }
 function onHandleMove(e: PointerEvent, item: Item) {
   if (!manip || manip.id !== item.id) return
-  if (manip.mode === 'resize') { item.size = Math.max(20, Math.min(800, Math.round((e.clientX - manip.left) / zoom.value))); snapSize(item) }
+  if (manip.mode === 'resize') { item.size = Math.max(20, Math.min(800, Math.round((e.clientX - manip.left) / zoom.value))); snapSize(item); snapItem(item) }
   else item.rotation = Math.round(Math.atan2(e.clientY - manip.cy, e.clientX - manip.cx) * 180 / Math.PI + 90)
 }
 function onHandleUp() { manip = null }
 
-function removeSelected() { if (!selected.value) return; const id = selectedId.value; connectors.value = connectors.value.filter(c => c.from !== id && c.to !== id); items.value = items.value.filter(i => i.id !== id); selectedId.value = null; if (connectSource.value === id) connectSource.value = null }
-function removeSelectedConn() { if (!selectedConn.value) return; connectors.value = connectors.value.filter(c => c.id !== selectedConnId.value); selectedConnId.value = null }
-function duplicateSelected() { if (!selected.value) return; const c = { ...selected.value, id: uid(), x: selected.value.x + 60, y: selected.value.y + 30 }; items.value.push(c); selectedId.value = c.id }
+function removeSelected() { if (!selected.value) return; const id = selectedId.value; connectors.value = connectors.value.filter(c => c.from !== id && c.to !== id); items.value = items.value.filter(i => i.id !== id); selectedId.value = null; ctx.value = null; if (connectSource.value === id) connectSource.value = null }
+function removeSelectedConn() { if (!selectedConn.value) return; connectors.value = connectors.value.filter(c => c.id !== selectedConnId.value); selectedConnId.value = null; ctx.value = null }
+function duplicateSelected() { if (!selected.value) return; const c = { ...selected.value, id: uid(), x: selected.value.x + 60, y: selected.value.y + 30 }; snapItem(c); items.value.push(c); selectedId.value = c.id }
 function moveLayer(dir: 1 | -1) {
   const idx = items.value.findIndex(i => i.id === selectedId.value); const to = idx + dir
   if (idx < 0 || to < 0 || to >= items.value.length) return
@@ -254,62 +302,69 @@ const gridStyle = computed(() => {
 </script>
 
 <template>
-  <div style="display:flex;flex-direction:column;height:100vh;overflow:hidden">
-    <header style="height:57px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--panel);border-bottom:1px solid var(--line)">
-      <div style="display:flex;align-items:center;gap:10px;margin-right:8px">
-        <div style="width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;font-weight:900">⬢</div>
-        <div><div style="font-weight:800;line-height:1">Isoform</div><div style="font-size:11px;color:var(--muted)">Network, home &amp; isometric diagrams</div></div>
+  <div class="flex flex-col h-screen overflow-hidden bg-background text-foreground" @click="ctx = null">
+    <header class="h-14 flex-none flex items-center gap-2 px-3.5 border-b bg-card">
+      <div class="flex items-center gap-2.5 mr-2">
+        <div class="w-[30px] h-[30px] rounded-lg grid place-items-center font-black text-white" style="background:linear-gradient(135deg,var(--brand),var(--accent2))">⬢</div>
+        <div>
+          <div class="font-extrabold leading-none">Isoform</div>
+          <div class="text-[11px] text-muted-foreground mt-0.5">Network, home &amp; isometric diagrams</div>
+        </div>
       </div>
-      <button :class="{ active: mode === 'connect' }" @click="mode = mode === 'connect' ? 'move' : 'connect'; connectSource = null">🔗 Connect</button>
-      <button :class="{ active: playing }" @click="playing = !playing">{{ playing ? '⏸ Pause anim' : '▶ Play anim' }}</button>
-      <button :class="{ active: showGrid }" @click="showGrid = !showGrid">Grid</button>
-      <div style="display:flex;align-items:center;gap:6px"><button @click="zoom = Math.max(.4, +(zoom - .1).toFixed(2))">−</button><span style="width:48px;text-align:center;font-size:13px">{{ Math.round(zoom * 100) }}%</span><button @click="zoom = Math.min(2, +(zoom + .1).toFixed(2))">+</button></div>
-      <div style="flex:1" />
-      <button @click="resetSample">Sample</button>
-      <button @click="importInput?.click()">Import JSON</button>
-      <button @click="exportJson">Export JSON</button>
-      <button style="background:var(--accent);border-color:var(--accent);color:#fff" @click="exportPng">Export PNG</button>
-      <button class="danger" @click="clearAll">Clear</button>
+      <Button size="sm" :variant="mode === 'connect' ? 'default' : 'outline'" @click="mode = mode === 'connect' ? 'move' : 'connect'; connectSource = null">🔗 Connect</Button>
+      <Button size="sm" :variant="playing ? 'default' : 'outline'" @click="playing = !playing">{{ playing ? '⏸ Pause anim' : '▶ Play anim' }}</Button>
+      <Button size="sm" :variant="showGrid ? 'default' : 'outline'" @click="showGrid = !showGrid">Grid</Button>
+      <div class="flex items-center gap-1.5">
+        <Button size="sm" variant="outline" @click="zoom = Math.max(.4, +(zoom - .1).toFixed(2))">−</Button>
+        <span class="w-12 text-center text-[13px]">{{ Math.round(zoom * 100) }}%</span>
+        <Button size="sm" variant="outline" @click="zoom = Math.min(2, +(zoom + .1).toFixed(2))">+</Button>
+      </div>
+      <div class="flex-1" />
+      <Button size="sm" variant="ghost" @click="resetSample">Sample</Button>
+      <Button size="sm" variant="outline" @click="importInput?.click()">Import JSON</Button>
+      <Button size="sm" variant="outline" @click="exportJson">Export JSON</Button>
+      <Button size="sm" @click="exportPng">Export PNG</Button>
+      <Button size="sm" variant="ghost" class="text-destructive hover:text-destructive" @click="clearAll">Clear</Button>
       <input ref="importInput" type="file" accept="application/json" hidden @change="onImport">
     </header>
 
-    <div style="display:flex;flex:1;min-height:0">
-      <aside style="width:222px;flex:none;background:var(--panel);border-right:1px solid var(--line);padding:14px;overflow:auto">
-        <label>Network &amp; Home — drag to canvas</label>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px">
+    <div class="flex flex-1 min-h-0">
+      <aside class="w-[224px] flex-none border-r bg-card p-3.5 overflow-auto">
+        <Label>Network &amp; Home — drag to canvas</Label>
+        <div class="grid grid-cols-2 gap-2">
           <div v-for="p in PALETTE_NETWORK" :key="p.type" draggable="true" @dragstart="onPaletteDrag($event, p.type)" @click="addAsset(p.type)"
-            style="background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px;cursor:grab;text-align:center" :title="`Drag or click to add ${p.name}`">
-            <div style="height:64px"><IsoAsset :type="p.type" :color="p.color" /></div>
-            <div style="font-size:12px;margin-top:4px">{{ p.name }}</div>
+            class="rounded-xl border bg-secondary/40 p-2 text-center cursor-grab hover:border-primary transition-colors" :title="`Drag or click to add ${p.name}`">
+            <div class="h-16"><IsoAsset :type="p.type" :color="p.color" /></div>
+            <div class="text-xs mt-1">{{ p.name }}</div>
           </div>
         </div>
-        <label style="margin-top:18px">Shapes</label>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px">
+        <Label class="mt-5">Shapes</Label>
+        <div class="grid grid-cols-2 gap-2">
           <div v-for="p in PALETTE_SHAPES" :key="p.type" draggable="true" @dragstart="onPaletteDrag($event, p.type)" @click="addAsset(p.type)"
-            style="background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px;cursor:grab;text-align:center" :title="`Drag or click to add ${p.name}`">
-            <div v-if="p.type === 'text'" style="height:64px;display:grid;place-items:center;font-weight:800;font-size:20px" :style="{ color: p.color }">T</div>
-            <div v-else style="height:64px"><IsoAsset :type="p.type" :color="p.color" /></div>
-            <div style="font-size:12px;margin-top:4px">{{ p.name }}</div>
+            class="rounded-xl border bg-secondary/40 p-2 text-center cursor-grab hover:border-primary transition-colors" :title="`Drag or click to add ${p.name}`">
+            <div v-if="p.type === 'text'" class="h-16 grid place-items-center font-extrabold text-xl" :style="{ color: p.color }">T</div>
+            <div v-else class="h-16"><IsoAsset :type="p.type" :color="p.color" /></div>
+            <div class="text-xs mt-1">{{ p.name }}</div>
           </div>
         </div>
-        <div style="margin-top:18px">
-          <label>Your images</label>
-          <button style="width:100%" @click="fileInput?.click()">＋ Upload image asset</button>
+        <div class="mt-5">
+          <Label>Your images</Label>
+          <Button variant="outline" class="w-full" @click="fileInput?.click()">＋ Upload image asset</Button>
           <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="readImageFiles(($event.target as HTMLInputElement).files!); ($event.target as HTMLInputElement).value = ''">
-          <p style="font-size:12px;color:var(--muted);line-height:1.5">Or drop image files straight onto the canvas. They become draggable assets.</p>
+          <p class="text-xs text-muted-foreground leading-relaxed mt-2">Or drop image files straight onto the canvas. They become draggable assets.</p>
         </div>
-        <div style="margin-top:18px">
-          <label>How it works</label>
-          <p style="font-size:12px;color:var(--muted);line-height:1.6;margin:0">Drag nodes onto the grid, label them, then use <b style="color:var(--text)">Connect</b> mode: click one node, then another, to draw a cable between them. <b style="color:var(--text)">Del</b> removes, <b style="color:var(--text)">Ctrl+D</b> duplicates.</p>
+        <div class="mt-5">
+          <Label>How it works</Label>
+          <p class="text-xs text-muted-foreground leading-relaxed m-0">Drag nodes onto the grid, then use <b class="text-foreground">Connect</b> mode: click one node, then another, to draw a cable. <b class="text-foreground">Right-click</b> any item or cable to adjust it. <b class="text-foreground">Del</b> removes, <b class="text-foreground">Ctrl+D</b> duplicates.</p>
         </div>
       </aside>
 
-      <main ref="stageWrap" style="flex:1;overflow:auto;position:relative;background:#0b0d12" @click.self="selectedId = null; selectedConnId = null; connectSource = null">
-        <div v-if="mode === 'connect'" style="position:sticky;top:10px;margin-left:10px;z-index:40;display:inline-block;background:var(--accent);color:#fff;border-radius:9px;padding:7px 12px;font-size:13px;font-weight:600;pointer-events:none">Connect mode — {{ connectSource ? 'now click the second node (click the same node again to cancel)' : 'click the first node' }} · Esc to cancel</div>
-        <div v-if="dropActive" style="position:fixed;inset:70px 290px 20px 240px;border:2px dashed var(--accent);border-radius:16px;display:grid;place-items:center;z-index:30;pointer-events:none;background:rgba(108,124,255,.08);font-weight:700">Drop to add asset</div>
+      <main ref="stageWrap" class="flex-1 overflow-auto relative bg-[#0b0d12]" @click.self="selectedId = null; selectedConnId = null; connectSource = null; ctx = null">
+        <div v-if="mode === 'connect'" class="sticky top-2.5 ml-2.5 z-40 inline-block rounded-lg px-3 py-1.5 text-[13px] font-semibold text-white pointer-events-none" style="background:var(--brand)">Connect mode — {{ connectSource ? 'now click the second node (click the same node again to cancel)' : 'click the first node' }} · Esc to cancel</div>
+        <div v-if="dropActive" class="fixed z-30 grid place-items-center rounded-2xl border-2 border-dashed pointer-events-none font-bold" style="inset:70px 290px 20px 240px;border-color:var(--brand);background:rgba(108,124,255,.08)">Drop to add asset</div>
         <div ref="stageEl" :class="{ paused: !playing }" @dragover.prevent="dropActive = true" @dragleave="dropActive = false" @drop.prevent="onDrop"
           :style="{ ...gridStyle, width: '1600px', height: '1000px', position: 'relative', transform: `scale(${zoom})`, transformOrigin: 'top left' }">
-          <div v-if="!items.length" style="position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);text-align:center;pointer-events:none">
+          <div v-if="!items.length" style="position:absolute;inset:0;display:grid;place-items:center;color:var(--muted2);text-align:center;pointer-events:none">
             <div><div style="font-size:20px;color:var(--text);font-weight:700;margin-bottom:6px">Empty canvas</div>Drag an asset from the left, or drop an image file here.</div>
           </div>
           <div :style="{ position: 'absolute', inset: '0' }">
@@ -319,7 +374,7 @@ const gridStyle = computed(() => {
           </svg>
           <svg width="1600" height="1000" style="position:absolute;inset:0" :style="{ pointerEvents: 'none' }">
             <g v-for="c in connectors" :key="c.id">
-              <path :d="connPath(c)" fill="none" stroke="transparent" stroke-width="14" style="pointer-events:stroke;cursor:pointer" @click.stop="selectedConnId = c.id; selectedId = null" />
+              <path :d="connPath(c)" fill="none" stroke="transparent" stroke-width="14" style="pointer-events:stroke;cursor:pointer" @click.stop="selectedConnId = c.id; selectedId = null; ctx = null" @contextmenu="onConnContext($event, c)" />
               <path :d="connPath(c)" fill="none" :stroke="c.id === selectedConnId ? '#ffb020' : c.color" :stroke-width="c.id === selectedConnId ? c.width + 1.5 : c.width" :stroke-dasharray="c.dashed ? '8 6' : 'none'" stroke-linejoin="round" stroke-linecap="round" style="pointer-events:none" />
               <template v-if="connEnds(c)">
                 <circle :cx="connEnds(c)!.p.x" :cy="connEnds(c)!.p.y" r="4" :fill="c.id === selectedConnId ? '#ffb020' : c.color" style="pointer-events:none" />
@@ -328,18 +383,18 @@ const gridStyle = computed(() => {
             </g>
           </svg>
           <div v-for="item in items" :key="item.id" data-item
-            :style="{ position: 'absolute', left: item.x + 'px', top: item.y + 'px', width: item.size + 'px', height: item.size + 'px', opacity: item.opacity, cursor: mode === 'connect' ? 'crosshair' : 'grab', outline: item.id === connectSource ? '3px solid var(--accent2)' : item.id === selectedId ? '2px dashed var(--accent)' : 'none', outlineOffset: '4px', borderRadius: '6px', touchAction: 'none' }"
-            @pointerdown="onItemDown($event, item)" @pointermove="onItemMove($event, item)" @pointerup="onItemUp">
+            :style="{ position: 'absolute', left: item.x + 'px', top: item.y + 'px', width: item.size + 'px', height: item.size + 'px', opacity: item.opacity, cursor: mode === 'connect' ? 'crosshair' : 'grab', outline: item.id === connectSource ? '3px solid var(--accent2)' : item.id === selectedId ? '2px dashed var(--brand)' : 'none', outlineOffset: '4px', borderRadius: '6px', touchAction: 'none' }"
+            @pointerdown="onItemDown($event, item)" @pointermove="onItemMove($event, item)" @pointerup="onItemUp" @contextmenu="onItemContext($event, item)">
             <div :class="item.anim !== 'none' ? 'anim-' + item.anim : ''" :style="{ width: '100%', height: '100%', transform: `scaleX(${item.mirrored ? -1 : 1}) rotate(${item.rotation}deg)`, ['--dur' as any]: item.duration + 's', pointerEvents: 'none', filter: mono && item.type === 'image' ? 'grayscale(1) brightness(1.25)' : 'none' }">
               <div v-if="item.type === 'text'" :style="{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', textAlign: 'center', fontWeight: 700, lineHeight: 1.25, color: effColor(item), fontSize: Math.max(12, item.size / 7) + 'px', padding: '8px' }">{{ item.label || 'Text' }}</div>
               <IsoAsset v-else :type="item.type" :color="effColor(item)" :src="item.src" :name="item.name" />
             </div>
             <div v-if="item.label && item.type !== 'text'" :style="{ position: 'absolute', left: '-30%', top: 'calc(100% + 2px)', width: '160%', textAlign: 'center', fontSize: '12.5px', fontWeight: 600, color: labelColor, textShadow: '0 1px 4px rgba(0,0,0,.35)', pointerEvents: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }">{{ item.label }}</div>
             <template v-if="item.id === selectedId && mode === 'move'">
-              <div style="position:absolute;left:50%;top:-26px;width:1px;height:18px;background:var(--accent);transform:translateX(-50%);pointer-events:none" />
-              <div title="Drag to rotate" :style="{ position: 'absolute', left: '50%', top: '-38px', width: '15px', height: '15px', marginLeft: '-8px', borderRadius: '50%', background: 'var(--panel)', border: '2px solid var(--accent)', cursor: 'grab', touchAction: 'none', zIndex: 5 }"
+              <div style="position:absolute;left:50%;top:-26px;width:1px;height:18px;background:var(--brand);transform:translateX(-50%);pointer-events:none" />
+              <div title="Drag to rotate" :style="{ position: 'absolute', left: '50%', top: '-38px', width: '15px', height: '15px', marginLeft: '-8px', borderRadius: '50%', background: 'var(--panel)', border: '2px solid var(--brand)', cursor: 'grab', touchAction: 'none', zIndex: 5 }"
                 @pointerdown.stop="onHandleDown($event, item, 'rotate')" @pointermove.stop="onHandleMove($event, item)" @pointerup.stop="onHandleUp" />
-              <div title="Drag to resize" :style="{ position: 'absolute', right: '-9px', bottom: '-9px', width: '16px', height: '16px', borderRadius: '4px', background: 'var(--panel)', border: '2px solid var(--accent)', cursor: 'nwse-resize', touchAction: 'none', zIndex: 5 }"
+              <div title="Drag to resize" :style="{ position: 'absolute', right: '-9px', bottom: '-9px', width: '16px', height: '16px', borderRadius: '4px', background: 'var(--panel)', border: '2px solid var(--brand)', cursor: 'nwse-resize', touchAction: 'none', zIndex: 5 }"
                 @pointerdown.stop="onHandleDown($event, item, 'resize')" @pointermove.stop="onHandleMove($event, item)" @pointerup.stop="onHandleUp" />
             </template>
           </div>
@@ -347,67 +402,118 @@ const gridStyle = computed(() => {
         </div>
       </main>
 
-      <aside style="width:264px;flex:none;background:var(--panel);border-left:1px solid var(--line);padding:14px;overflow:auto">
-        <label>Scene Colors</label>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px">
-          <button v-for="p in THEME_PRESETS" :key="p.name" :class="{ active: bgColor === p.bg && mono === p.mono }" @click="applyTheme(p)">{{ p.name }}</button>
+      <aside class="w-[264px] flex-none border-l bg-card p-3.5 overflow-auto">
+        <Label>Camera</Label>
+        <div class="flex items-center gap-2 mb-2">
+          <Button variant="outline" size="sm" class="flex-1" @click="rotateCamera(-1)">⟲ Rotate</Button>
+          <div class="text-center min-w-[70px]">
+            <div class="font-extrabold leading-none">{{ CAM_DIRS[camDir] }}</div>
+            <div class="text-[11px] text-muted-foreground mt-1">{{ camDir * 90 }}° view</div>
+          </div>
+          <Button variant="outline" size="sm" class="flex-1" @click="rotateCamera(1)">Rotate ⟳</Button>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:12px">
-          <div><label>Background</label><input v-model="bgColor" type="color"></div>
-          <div><label>Grid</label><input v-model="gridColor" type="color"></div>
+        <p class="text-xs text-muted-foreground leading-relaxed m-0 mb-4">Rotates the whole scene 90° on the grid around its own centre — items stay snapped to the grid lines.</p>
+
+        <Label>Scene Colors</Label>
+        <div class="grid grid-cols-3 gap-2 mb-3">
+          <Button v-for="p in THEME_PRESETS" :key="p.name" size="sm" :variant="bgColor === p.bg && mono === p.mono ? 'default' : 'outline'" @click="applyTheme(p)">{{ p.name }}</Button>
         </div>
-        <button :class="{ active: mono }" style="width:100%;margin-bottom:12px" @click="mono = !mono">Blueprint ink: {{ mono ? 'ON' : 'OFF' }}</button>
-        <div v-if="mono" style="margin-bottom:12px"><label>Ink color (all assets)</label><input v-model="inkColor" type="color"></div>
-        <button :class="{ active: sceneFloor }" style="width:100%;margin-bottom:12px" @click="sceneFloor = !sceneFloor">Scene floor: {{ sceneFloor ? 'ON' : 'OFF' }}</button>
-        <div v-if="sceneFloor" style="margin-bottom:18px"><label>Floor color</label><input v-model="floorColor" type="color"></div>
-        <div style="border-top:1px solid var(--line);margin-bottom:16px" />
+        <div class="grid grid-cols-2 gap-2.5 mb-3">
+          <div><Label>Background</Label><input v-model="bgColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
+          <div><Label>Grid</Label><input v-model="gridColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
+        </div>
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-sm">Blueprint ink</span>
+          <Switch :model-value="mono" @update:model-value="(v: boolean) => mono = v" />
+        </div>
+        <div v-if="mono" class="mb-3"><Label>Ink color (all assets)</Label><input v-model="inkColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-sm">Scene floor</span>
+          <Switch :model-value="sceneFloor" @update:model-value="(v: boolean) => sceneFloor = v" />
+        </div>
+        <div v-if="sceneFloor" class="mb-2"><Label>Floor color</Label><input v-model="floorColor" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer"></div>
 
-        <template v-if="selectedConn">
-          <label>Connector</label>
-          <div style="font-weight:700;margin-bottom:12px">{{ items.find(i => i.id === selectedConn!.from)?.name || '?' }} → {{ items.find(i => i.id === selectedConn!.to)?.name || '?' }}</div>
-          <div style="margin-bottom:12px"><label>Color</label><input v-model="selectedConn.color" type="color"></div>
-          <div style="margin-bottom:12px"><label>Width — {{ selectedConn.width }}px</label><input v-model.number="selectedConn.width" type="range" min="1" max="7" step="0.5"></div>
-          <button :class="{ active: selectedConn.dashed }" style="width:100%;margin-bottom:10px" @click="selectedConn.dashed = !selectedConn.dashed">Dashed: {{ selectedConn.dashed ? 'ON' : 'OFF' }}</button>
-          <button class="danger" style="width:100%;margin-bottom:8px" @click="removeSelectedConn">Delete connector</button>
-          <div style="border-top:1px solid var(--line);margin:16px 0" />
-        </template>
-
-        <template v-if="selected">
-          <label>Selected</label>
-          <div style="font-weight:700;margin-bottom:12px">{{ selected.name }} <span style="color:var(--muted);font-weight:400;font-size:12px">{{ selected.type }}</span></div>
-          <div style="margin-bottom:12px"><label>{{ selected.type === 'text' ? 'Text' : 'Label' }}</label><input v-model="selected.label" type="text" :placeholder="selected.type === 'text' ? 'Text…' : 'Label under the node…'"></div>
-          <div v-if="selected.type !== 'image'" style="margin-bottom:12px"><label>Color</label><input v-model="selected.color" type="color"></div>
-          <div style="margin-bottom:12px"><label>Size {{ GRID_TYPES.has(selected.type) ? '— in grid cells (×60px)' : '— px' }}</label>
-            <div style="display:flex;gap:8px;align-items:center"><input v-model.number="selected.size" type="range" :min="GRID_TYPES.has(selected.type) ? 60 : 20" max="800" :step="GRID_TYPES.has(selected.type) ? 60 : 1" style="flex:1"><input v-model.number="selected.size" type="number" min="20" max="800" style="width:76px;flex:none" @change="snapSize(selected)"></div>
-            <div style="font-size:11px;color:var(--muted);margin-top:4px">or drag the corner handle on the asset itself</div>
-          </div>
-          <div style="margin-bottom:12px"><label>Rotation — {{ selected.rotation }}°</label><input v-model.number="selected.rotation" type="range" min="-180" max="180"></div>
-          <button :class="{ active: selected.mirrored }" style="width:100%;margin-bottom:12px" @click="selected.mirrored = !selected.mirrored">Flip (mirror): {{ selected.mirrored ? 'ON' : 'OFF' }}</button>
-          <div style="margin-bottom:12px"><label>Opacity — {{ selected.opacity }}</label><input v-model.number="selected.opacity" type="range" min="0.1" max="1" step="0.05"></div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:12px">
-            <div><label>X</label><input v-model.number="selected.x" type="number" @change="snapItem(selected)"></div>
-            <div><label>Y</label><input v-model.number="selected.y" type="number" @change="snapItem(selected)"></div>
-          </div>
-          <div style="margin-bottom:12px"><label>Animation</label>
-            <select v-model="selected.anim"><option v-for="a in ANIMS" :key="a" :value="a">{{ a }}</option></select>
-          </div>
-          <div v-if="selected.anim !== 'none'" style="margin-bottom:12px"><label>Duration — {{ selected.duration }}s</label><input v-model.number="selected.duration" type="range" min="0.4" max="8" step="0.2"></div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
-            <button @click="moveLayer(1)">Bring fwd</button><button @click="moveLayer(-1)">Send back</button>
-            <button @click="duplicateSelected">Duplicate</button><button class="danger" @click="removeSelected">Delete</button>
-          </div>
-        </template>
-        <p v-else style="font-size:13px;color:var(--muted);line-height:1.6">No asset selected. Click an asset on the canvas to edit its color, size, rotation and animation.</p>
-        <div style="margin-top:20px">
-          <label>Layers — {{ items.length }}</label>
-          <div v-for="(item, idx) in [...items].reverse()" :key="item.id" @click="selectedId = item.id"
-            :style="{ display: 'flex', alignItems: 'center', gap: '9px', padding: '7px 9px', borderRadius: '9px', cursor: 'pointer', border: '1px solid', borderColor: item.id === selectedId ? 'var(--accent)' : 'transparent', background: item.id === selectedId ? 'var(--panel2)' : 'transparent' }">
-            <div style="width:30px;height:30px;flex:none"><IsoAsset :type="item.type" :color="item.color" :src="item.src" :name="item.name" /></div>
-            <div style="font-size:13px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ item.name }}</div>
-            <div style="font-size:11px;color:var(--muted)">{{ item.anim !== 'none' ? item.anim : '' }}</div>
-          </div>
+        <Separator class="my-4" />
+        <Label>Layers — {{ items.length }}</Label>
+        <p class="text-xs text-muted-foreground leading-relaxed mt-0 mb-2">Right-click an item or a cable on the canvas to adjust it.</p>
+        <div class="flex flex-col-reverse gap-1">
+          <Button v-for="item in items" :key="item.id" variant="ghost" size="sm" class="justify-between font-normal" :class="item.id === selectedId ? 'bg-accent text-accent-foreground' : ''" @click="selectedId = item.id; selectedConnId = null">
+            <span class="truncate">{{ item.label || item.name }}</span>
+            <span class="text-[11px] text-muted-foreground ml-2 flex-none">{{ item.type }}</span>
+          </Button>
+          <div v-if="!items.length" class="text-xs text-muted-foreground">No layers yet.</div>
         </div>
       </aside>
+    </div>
+
+    <!-- right-click adjust menu -->
+    <div v-if="ctx && (ctxItem || ctxConn)" class="fixed z-50 w-[268px] rounded-xl border bg-popover text-popover-foreground shadow-2xl p-3.5" :style="ctxStyle" @click.stop @contextmenu.prevent>
+      <template v-if="ctxItem">
+        <div class="flex items-baseline justify-between mb-3">
+          <div class="font-bold truncate">{{ ctxItem.name }}</div>
+          <div class="text-[11px] text-muted-foreground ml-2 flex-none">{{ ctxItem.type }} · right-click menu</div>
+        </div>
+        <div class="mb-3">
+          <Label>{{ ctxItem.type === 'text' ? 'Text' : 'Label' }}</Label>
+          <Input v-model="ctxItem.label" :placeholder="ctxItem.type === 'text' ? 'Text…' : 'Label under the node…'" />
+        </div>
+        <div v-if="ctxItem.type !== 'image'" class="mb-3">
+          <Label>Color</Label>
+          <input v-model="ctxItem.color" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer">
+        </div>
+        <div class="mb-3">
+          <Label>Size — {{ ctxItem.size }}px{{ GRID_TYPES.has(ctxItem.type) ? ` (${(ctxItem.size / 60)} cell${ctxItem.size > 60 ? 's' : ''})` : '' }}</Label>
+          <Slider :model-value="[ctxItem.size]" :min="GRID_TYPES.has(ctxItem.type) ? 60 : 20" :max="800" :step="GRID_TYPES.has(ctxItem.type) ? 60 : 1" @update:model-value="(v: any) => { if (v?.length) { ctxItem!.size = v[0]; onSizeChanged(ctxItem!) } }" />
+        </div>
+        <div class="mb-3">
+          <Label>Rotation — {{ ctxItem.rotation }}°</Label>
+          <Slider :model-value="[ctxItem.rotation]" :min="-180" :max="180" :step="1" @update:model-value="(v: any) => { if (v?.length) ctxItem!.rotation = v[0] }" />
+        </div>
+        <div class="mb-3">
+          <Label>Opacity — {{ ctxItem.opacity }}</Label>
+          <Slider :model-value="[ctxItem.opacity]" :min="0.1" :max="1" :step="0.05" @update:model-value="(v: any) => { if (v?.length) ctxItem!.opacity = v[0] }" />
+        </div>
+        <div class="mb-3">
+          <Label>Animation</Label>
+          <select v-model="ctxItem.anim" class="flex h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+            <option v-for="a in ANIMS" :key="a" :value="a">{{ a }}</option>
+          </select>
+        </div>
+        <div v-if="ctxItem.anim !== 'none'" class="mb-3">
+          <Label>Duration — {{ ctxItem.duration }}s</Label>
+          <Slider :model-value="[ctxItem.duration]" :min="0.4" :max="8" :step="0.2" @update:model-value="(v: any) => { if (v?.length) ctxItem!.duration = v[0] }" />
+        </div>
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-sm">Flip (mirror)</span>
+          <Switch :model-value="!!ctxItem.mirrored" @update:model-value="(v: boolean) => ctxItem!.mirrored = v" />
+        </div>
+        <Separator class="my-3" />
+        <div class="grid grid-cols-2 gap-2">
+          <Button size="sm" variant="outline" @click="selectedId = ctxItem.id; moveLayer(1)">Bring fwd</Button>
+          <Button size="sm" variant="outline" @click="selectedId = ctxItem.id; moveLayer(-1)">Send back</Button>
+          <Button size="sm" variant="outline" @click="selectedId = ctxItem.id; duplicateSelected()">Duplicate</Button>
+          <Button size="sm" variant="destructive" @click="selectedId = ctxItem.id; removeSelected()">Delete</Button>
+        </div>
+      </template>
+      <template v-else-if="ctxConn">
+        <div class="flex items-baseline justify-between mb-3">
+          <div class="font-bold truncate">Connector</div>
+          <div class="text-[11px] text-muted-foreground ml-2 flex-none">{{ items.find(i => i.id === ctxConn!.from)?.name || '?' }} → {{ items.find(i => i.id === ctxConn!.to)?.name || '?' }}</div>
+        </div>
+        <div class="mb-3">
+          <Label>Color</Label>
+          <input v-model="ctxConn.color" type="color" class="h-9 w-full rounded-md border border-input bg-transparent px-1 cursor-pointer">
+        </div>
+        <div class="mb-3">
+          <Label>Width — {{ ctxConn.width }}px</Label>
+          <Slider :model-value="[ctxConn.width]" :min="1" :max="7" :step="0.5" @update:model-value="(v: any) => { if (v?.length) ctxConn!.width = v[0] }" />
+        </div>
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-sm">Dashed</span>
+          <Switch :model-value="ctxConn.dashed" @update:model-value="(v: boolean) => ctxConn!.dashed = v" />
+        </div>
+        <Button size="sm" variant="destructive" class="w-full" @click="selectedConnId = ctxConn.id; removeSelectedConn()">Delete connector</Button>
+      </template>
     </div>
   </div>
 </template>
