@@ -38,3 +38,4 @@ components. Rendering is DOM + SVG with a hand-rolled isometric projection
 ## Asset credits
 
 - Forklift and Truck sprites: vectorised from CC0 (public domain) 3D models by 3DAssets.dev ("Pixel Modern Supermarket" forklift + delivery lorry), rendered at the app isometric angle and traced to SVG; fills are bound to the item colour shades.
+- Hall, Workshop, Bungalow, Cottage, Townhouse, and Garage House sprites: vectorised the same way from CC0 (public domain) 3D models by 3DAssets.dev (Voxel City Districts, Timber House, and Reclamation shed sets); fills are bound to the item colour shades.
