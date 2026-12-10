@@ -34,3 +34,7 @@ library (A*) for connector auto-routing, chroma-js for colour work, Zod
 schemas validating imported projects and saved scenes, and shadcn-vue UI
 components. Rendering is DOM + SVG with a hand-rolled isometric projection
 (`lib/core.ts`).
+
+## Asset credits
+
+- Forklift and Truck sprites: [Butterdrop](https://butterdrop.ta9in.com) isometric icons (free for use in projects), plinth removed and recoloured to the Isoform indigo palette.
